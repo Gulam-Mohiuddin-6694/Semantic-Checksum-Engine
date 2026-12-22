@@ -1,98 +1,161 @@
+<div align="center">
+
 # Semantic Checksum Engine
 
-An integrity-first RAG verification engine built in Rust (`Axum`, `Tokio`, `SQLite`) that pairs deterministic semantic checks, Knowledge Graph (KG) triples, and local ONNX NLI auditing (`HHEM-2.1-Open`) to catch hallucinations, dropped conditions, negation flips, and numerical mismatches in LLM answers.
+**An integrity-first RAG verification engine built in Rust (`Axum` / `Tokio` / `SQLite`) with deterministic semantic checks, knowledge graph triples, and local ONNX NLI auditing.**
 
-## Architecture & Verification Pipeline
+<p>
+  <img src="https://img.shields.io/badge/Rust-1.80%2B-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
+  <img src="https://img.shields.io/badge/Axum-0.8-2563eb?style=flat-square" alt="Axum" />
+  <img src="https://img.shields.io/badge/SQLite-Embedded-003b57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/ONNX-HHEM--2.1--Open-5a67d8?style=flat-square&logo=onnx&logoColor=white" alt="ONNX HHEM-2.1-Open" />
+  <img src="https://img.shields.io/badge/Gemini-REST%20API-4285F4?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini API" />
+  <img src="https://img.shields.io/badge/Tests-38%20Passing-22c55e?style=flat-square" alt="Tests: 38 Passing" />
+</p>
 
-1. **Document Ingestion (`src/ingest.rs`, `src/rag.rs`)**: Extracts text from `.pdf`, `.docx`, `.txt`, `.md`, `.csv`, and `.json`. PDF text is de-hyphenated across line wraps and stripped of `ORCID`, `arXiv`, `Corresponding Author`, and reference-list dump noise before chunking (`~600` chars per chunk, keeping headings attached to their content).
-2. **Cluster-Aware Retrieval & KG Linking (`src/rag.rs`, `src/kg.rs`)**: Computes pairwise TF-IDF cosine similarity and verified specific entity overlap to group related documents into `DocCluster`s. Broad technology terms (e.g., `Generative AI`, `Large Language Models (LLMs)`, `Retrieval-Augmented Generation`) are filtered out so unrelated documents stay in separate clusters.
-3. **LLM Synthesis with Finish-Reason Guard (`src/llm.rs`, `src/api.rs`)**: Sends retrieved chunks and scoped KG facts to Google Gemini (`generate_rag_answer_detailed`) and logs `finishReason`. Truncated responses (`finishReason != "STOP"` without terminal punctuation) are flagged as integrity failures rather than passing silently.
-4. **Multi-Layer Verification (`src/extractor.rs`, `src/comparator.rs`, `src/nli.rs`)**:
-   - **Tier 1 (Deterministic Checksum)**: Extracts conditions, negations, and quantities from ground truth and answer, checking numeric faithfulness, paraphrased negations, and mandatory clauses.
-   - **Tier 2 (Optional Local ONNX NLI)**: Splits the answer into clean atomic claims (stripping markdown, citations, and attribution prefixes) and scores each claim against individual chunks, KG facts, and a compact combined premise using `HHEM-2.1-Open`.
-5. **Real-Time Console (`static/index.html`)**: Served dynamically from `static/index.html` with `Cache-Control: no-cache, no-store, must-revalidate` and live SSE streams (`/api/v1/stream`, `/api/v1/events`) for audit reports, KG cluster graphs, and admin telemetry.
+<p>
+  <a href="#system-architecture">Architecture</a> •
+  <a href="#core-engineering-highlights">Features</a> •
+  <a href="#tech-stack">Tech Stack</a> •
+  <a href="#quick-start">Quick Start</a> •
+  <a href="#known-limitations">Limitations</a>
+</p>
+
+</div>
+
+---
+
+## Why This Project Exists
+
+Standard RAG pipelines often produce fluent, confident-sounding answers while silently dropping mandatory conditions, flipping negations, altering numbers, cutting off mid-sentence, or blending unrelated documents that happen to share generic keywords.
+
+**Semantic Checksum Engine** gates every generated answer through layered deterministic checks and local atomic-claim NLI (`HHEM-2.1-Open`) before computing a transparent confidence score and surfacing exact violations in real time.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    A["Document Upload (.pdf, .docx, .txt, .md, .csv, .json)"] --> B["PDF Noise Filter (De-hyphenation, ORCID & Bib Strip)"]
+    B --> C["Chunking & Cluster Separation (compute_doc_relations)"]
+    C --> D[("SQLite Storage: Docs, Chunks, KG Triples, History, Auth")]
+
+    Q["User Query"] --> R["Hybrid Retrieval (Chunks + Scoped KG Triples)"]
+    D --> R
+    R --> G["Gemini Generation (finishReason & maxOutputTokens Guard)"]
+    G --> V1["Tier 1: Deterministic Checksum (Conditions, Negations, Numbers)"]
+    G --> V2["Tier 2: Local ONNX NLI (HHEM-2.1-Open Atomic Claims)"]
+    V1 --> S["Confidence Score & Violation Audit"]
+    V2 --> S
+    S --> UI["Real-Time SSE Dashboard (static/index.html, no-cache)"]
+```
+
+---
+
+## Core Engineering Highlights
+
+| Layer | What It Does | Where It Lives |
+| :--- | :--- | :--- |
+| **PDF Cleaning & Extraction** | De-hyphenates line-wrap splits (`incorpo- rates` → `incorporates`) and strips `ORCID`, `arXiv` stamps, `Corresponding Author` emails, and bibliography dumps before chunking. | [`src/ingest.rs`](src/ingest.rs), [`src/rag.rs`](src/rag.rs) |
+| **Cross-Document Cluster Separation** | Computes pairwise TF-IDF cosine similarity and filters out generic domain terms (`Generative AI`, `LLMs`, `RAG`) so unrelated documents stay in separate `DocCluster`s. | [`src/rag.rs`](src/rag.rs), [`src/api.rs`](src/api.rs) |
+| **Deterministic Integrity & Comparator** | Extracts conditional clauses, explicit/implicit negations, and quantities to detect `MissingCondition`, `NegationFlip`, and `NumericalMismatch` without LLM calls. | [`src/comparator.rs`](src/comparator.rs), [`src/extractor.rs`](src/extractor.rs) |
+| **Knowledge Graph & Metadata Filtering** | Extracts `(subject, predicate, object)` triples via Gemini or heuristic rules, rejects noisy `ORCID`/URL/email entities, and runs 1-hop entity retrieval. | [`src/kg.rs`](src/kg.rs), [`src/llm.rs`](src/llm.rs) |
+| **Local ONNX NLI Auditing** | Splits answers into clean atomic claims (stripping markdown, citations, and `Based on <doc>,` prefixes, protecting abbreviations) and scores each claim with `HHEM-2.1-Open`. | [`src/nli.rs`](src/nli.rs) |
+| **Answer Truncation Guard** | Logs Gemini `finishReason` and `chars`, joins multi-part responses, and flags mid-sentence cutoffs (`finishReason != "STOP"` without terminal punctuation) as integrity failures. | [`src/llm.rs`](src/llm.rs), [`src/api.rs`](src/api.rs) |
+| **Positive-Grounding History Cleanup** | Rejects stale `query_history` starting suggestions referencing deleted documents or absent entities, and purges matching history rows on document deletion. | [`src/db.rs`](src/db.rs), [`src/api.rs`](src/api.rs) |
+| **Live SSE Dashboard & Auth** | Serves `static/index.html` dynamically with `Cache-Control: no-cache, no-store, must-revalidate`, live SSE feeds (`/api/v1/stream`, `/api/v1/events`), and SQLite-backed user/admin sessions. | [`src/api.rs`](src/api.rs), [`src/auth.rs`](src/auth.rs), [`static/index.html`](static/index.html) |
+
+---
 
 ## Tech Stack
 
-- **Backend**: Rust, `axum` 0.8 (multipart + SSE), `tokio`, `reqwest`, `tower-http`, `regex`, `tracing`
-- **Persistence**: Embedded SQLite via `rusqlite` (`bundled`) for documents, chunks, KG triples, users, query history, preferences, and activity logs
-- **Document Parsing**: `pdf-extract`, `zip`, `quick-xml`
-- **Local NLI (Optional Tier 2)**: `ort` (ONNX Runtime), `tokenizers`, `ndarray` running `HHEM-2.1-Open`
-- **LLM Generation**: Google Gemini REST API (`gemini-3.5-flash-lite` default, `gemini-3.8-flash` option)
-- **Frontend**: Single-file vanilla HTML/CSS/JS (`static/index.html`) with HTML5 `<canvas>` force-directed KG clusters
+| Component | Technology |
+| :--- | :--- |
+| **Web & Async Runtime** | Rust, `axum` 0.8 (multipart + SSE), `tokio`, `tower-http`, `reqwest` |
+| **Database** | Embedded SQLite via `rusqlite` (`bundled`) |
+| **Document Parsing** | `pdf-extract`, `zip`, `quick-xml`, `regex` |
+| **Local NLI Inference** | `ort` (ONNX Runtime), `tokenizers`, `ndarray` (`HHEM-2.1-Open`) |
+| **LLM Generation** | Google Gemini REST API (`gemini-3.5-flash-lite` default, `gemini-3.8-flash` option) |
+| **Frontend** | Vanilla HTML/CSS/JS (`static/index.html`) with `<canvas>` force-directed KG clusters |
+
+---
 
 ## Project Structure
 
 ```text
 semantic-checksum-engine/
-├── Cargo.toml            # Crate dependencies and build configuration
-├── Cargo.lock            # Locked dependency tree
-├── .env.example          # Example environment variables (no secrets)
-├── .gitignore            # Excludes target/, .env, *.db, models/, and temp files
+├── Cargo.toml            # Crate manifest and dependencies
+├── Cargo.lock            # Locked Rust dependency tree
+├── .env.example          # Template environment variables (no secrets)
+├── .gitignore            # Excludes target/, .env, *.db, models/, and temp clutter
 ├── README.md             # Project documentation
 ├── src/
-│   ├── main.rs           # Server bootstrap, SQLite/NLI init, and router wiring
-│   ├── api.rs            # Axum HTTP handlers, SSE streams, RAG pipeline, and suggestion builder
-│   ├── auth.rs           # Bearer-token session extraction and SessionUser model
+│   ├── main.rs           # Server bootstrap, SQLite/NLI initialization, and router setup
+│   ├── api.rs            # Axum routes, SSE streams, RAG pipeline, and suggestion grounding
+│   ├── auth.rs           # Bearer-token session extraction and SessionUser state
 │   ├── comparator.rs     # Tier 1 deterministic semantic & RAG faithfulness comparator
-│   ├── db.rs             # SQLite schema, migrations, user seeding, and persistence helpers
+│   ├── db.rs             # SQLite schema, user seeding, preferences, and query/activity logs
 │   ├── extractor.rs      # Deterministic condition, negation, and quantity fingerprint extractor
 │   ├── ingest.rs         # PDF/DOCX/text extraction, de-hyphenation, and metadata stripping
-│   ├── kg.rs             # Knowledge Graph triple extraction, filtering, and 1-hop retrieval
+│   ├── kg.rs             # Knowledge Graph triple extraction, noise filtering, and 1-hop lookup
 │   ├── llm.rs            # Async Gemini REST client, KG JSON extraction, and finishReason parsing
 │   ├── models.rs         # Shared domain structs (Claim, SemanticFingerprint, IntegrityReport)
 │   ├── nli.rs            # Optional local ONNX HHEM-2.1-Open claim-level verifier
 │   └── rag.rs            # Document chunking, TF-IDF retrieval, neighbor expansion, and clustering
 └── static/
-    └── index.html        # Matte dark-slate engineering console (UI v2)
+    └── index.html        # Single-file dark-slate engineering console (UI v2)
 ```
 
-## Local Setup & Quick Start
+---
+
+## Quick Start
 
 ### Prerequisites
-- Rust toolchain (`cargo` / `rustc`)
-- A Google Gemini API key (optional at startup; required for live RAG queries and LLM KG extraction)
 
-### 1. Configure Environment
+- **Rust toolchain** (`cargo` / `rustc`)
+- **Google Gemini API key** (required for live RAG synthesis and LLM KG extraction)
+- **Optional Tier 2 ONNX weights**: `model.onnx` and `tokenizer.json` from `HHEM-2.1-Open` (`vectara/hallucination_evaluation_model`), placed under `models/hhem-2.1-open/`
+
+> **Note:** Model weights are excluded from Git via `.gitignore` because `model.onnx` exceeds GitHub's 100 MB file limit. If `models/hhem-2.1-open/` is not present, the engine starts cleanly in **Tier 1 Only** mode and all deterministic integrity checks still run.
+
+### Setup & Run
+
+```bash
+git clone https://github.com/Gulam-Mohiuddin-6694/semantic-checksum-engine.git
+cd semantic-checksum-engine
+```
+
 ```powershell
+# 1. Configure environment variables
 Copy-Item .env.example .env
-# Edit .env and set GEMINI_API_KEY=...
-```
+# Edit .env and set GEMINI_API_KEY=your_gemini_api_key_here
 
-### 2. Optional: Enable Tier 2 Local ONNX NLI (`HHEM-2.1-Open`)
-Model weights are excluded from Git due to GitHub's 100 MB file limit. To enable Tier 2 claim-level NLI locally, place `model.onnx` and `tokenizer.json` from `vectara/hallucination_evaluation_model` (`HHEM-2.1-Open`) in:
-```text
-models/hhem-2.1-open/
-├── model.onnx
-└── tokenizer.json
-```
-If the `models/hhem-2.1-open/` directory is absent, the server logs a startup notice and runs cleanly in **Tier 1 Only** mode.
-
-### 3. Build, Test, and Run
-```powershell
+# 2. Run unit tests
 cargo test
+
+# 3. Start the server
 cargo run
 ```
-Open `http://127.0.0.1:3000` (or `http://localhost:3000`). Demo accounts are listed directly on the login screen (`Quick Login / Demo Credentials`).
 
-## Key Engineering Features
+Open **[http://127.0.0.1:3000](http://127.0.0.1:3000)** in your browser. Demo user and admin credentials are displayed on the login screen under **Quick Login / Demo Credentials**.
 
-- **PDF De-Hyphenation & Noise Filtering**: Joins line-wrap hyphenations (`incorpo- rates` -> `incorporates`) and strips `ORCID`, `arXiv` stamps, `Corresponding Author` emails, and standalone bibliography dumps before chunking.
-- **Cross-Document Cluster Separation**: Prevents false cross-document KG bridges when unrelated files share broad domain phrases (`Generative AI`, `Large Language Models (LLMs)`, `Retrieval-Augmented Generation`), rendering disconnected clusters as separate graphs and tables.
-- **Positive-Grounding History Cleanup**: Rejects stale `query_history` starting suggestions referencing deleted documents or absent entities, and purges scoped/matching history rows on document deletion.
-- **Atomic Claim Splitting**: Strips markdown, citations, and attribution prefixes (`Based on <doc>, ...`) and splits compound clauses before `HHEM-2.1-Open` scoring.
-- **Answer-Truncation Guard**: Inspects Gemini `finishReason` and terminal punctuation so mid-sentence cutoffs cannot pass with an inflated confidence score.
+---
 
-## Known Limitations
-
-- `HHEM-2.1-Open` is a compact NLI classifier (`512`-token window); complex multi-hop synthesis across several chunks can still score conservatively compared to a larger cross-encoder or LLM judge.
-- Multi-column or layout-heavy PDF tables rely on `pdf-extract` text ordering and may require a dedicated table parser for dense financial/scientific layouts.
-- Authentication uses an in-memory bearer token map backed by SQLite demo users and is intended for local/prototype evaluation rather than production multi-tenant deployment.
-
-## Running Tests
+## Verification & Tests
 
 ```powershell
 cargo test
 cargo check
 ```
-All 38 unit tests cover extraction, comparison, PDF cleaning, chunking, clustering, KG filtering, NLI claim splitting, Gemini response parsing, DB persistence, and suggestion grounding.
+
+- **`cargo test`** runs **38 unit tests** covering PDF de-hyphenation and metadata stripping, cross-document cluster separation, KG metadata filtering, atomic NLI claim splitting, Gemini `finishReason` / multi-part response parsing, truncation handling, and positive-grounding history cleanup.
+- **`cargo check`** compiles cleanly with zero warnings.
+
+---
+
+## Known Limitations
+
+- **`HHEM-2.1-Open` scope**: As a lightweight local classifier (`512`-token window), it can score conservatively on complex cross-chunk synthesis where an LLM-as-judge fallback would be stronger.
+- **Complex PDF layouts**: Heavily formatted tables and multi-column academic/financial layouts depend on `pdf-extract` text ordering and would benefit from a dedicated layout-aware parser.
+- **Reference prototype**: Designed as a self-contained verification engine and engineering console rather than a hardened multi-tenant production deployment.
