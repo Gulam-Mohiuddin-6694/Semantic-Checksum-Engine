@@ -1,0 +1,26 @@
+[package]
+name = "semantic-checksum-engine"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum = { version = "0.8", features = ["multipart"] }
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", features = ["json"] }
+dotenvy = "0.15"
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+regex = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+rusqlite = { version = "0.32", features = ["bundled"] }
+pdf-extract = "0.7"
+zip = "2"
+quick-xml = "0.36"
+ort = { version = "2.0.0-rc.9", features = ["download-binaries", "ndarray"] }
+tokenizers = { version = "0.20", default-features = false, features = ["onig"] }
+ndarray = "0.17"

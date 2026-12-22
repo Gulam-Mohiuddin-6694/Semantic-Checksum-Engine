@@ -1,0 +1,30 @@
+# Rust build artifacts
+/target/
+
+# Environment files & secrets
+.env
+.env.*
+!.env.example
+
+# Local SQLite databases & WAL files
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Local ONNX model weights & cache (exceeds GitHub 100MB limit)
+models/
+*.onnx
+
+# Runtime uploads
+uploads/
+
+# OS, editor & temporary files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+*.tmp
+*.bak

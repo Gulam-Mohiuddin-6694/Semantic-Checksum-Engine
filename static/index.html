@@ -1,0 +1,3769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Semantic Checksum Engine</title>
+  <style>
+    :root {
+      --bg: #090b0f;
+      --surface: #11151c;
+      --elevated: #181e27;
+      --border: #263040;
+      --border-hover: #3b4a62;
+      --text: #e6edf3;
+      --text-secondary: #9aa4b2;
+      --muted: #6e7887;
+      --pass: #22c55e;
+      --pass-bg: rgba(34, 197, 94, 0.12);
+      --warn: #d97706;
+      --warn-bg: rgba(217, 119, 6, 0.12);
+      --fail: #dc2626;
+      --fail-bg: rgba(220, 38, 38, 0.12);
+      --blue: #2563eb;
+      --blue-hover: #1d4ed8;
+      --sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 52px;
+      padding: 10px 24px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+    }
+
+    @media (max-width: 1180px) {
+      .topbar { flex-wrap: wrap; }
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: nowrap;
+      min-width: 0;
+    }
+
+    .brand-title {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--elevated);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--warn);
+    }
+    .dot.connected { background: var(--pass); }
+    .dot.reconnecting { background: var(--warn); }
+
+    .kpi-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: nowrap;
+    }
+
+    @media (max-width: 1180px) {
+      .kpi-strip { flex-wrap: wrap; }
+    }
+
+    .kpi-cell {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      padding: 4px 10px;
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: var(--mono);
+      white-space: nowrap;
+    }
+
+    .kpi-label {
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+    }
+
+    .kpi-val {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-val.pass { color: var(--pass); }
+    .kpi-val.fail { color: var(--fail); }
+
+    .nav-tabs {
+      display: flex;
+      gap: 6px;
+      padding: 0 24px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--text-secondary);
+      padding: 10px 14px;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active {
+      color: var(--text);
+      border-bottom-color: var(--blue);
+    }
+
+    .main {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+
+    .panel-title {
+      margin: 0 0 12px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .rag-grid {
+      display: grid;
+      grid-template-columns: 330px 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .rag-grid { grid-template-columns: 1fr; }
+    }
+
+    .dropzone {
+      border: 1px dashed var(--border);
+      background: var(--elevated);
+      border-radius: 6px;
+      padding: 16px 12px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .dropzone.dragover, .dropzone:hover {
+      border-color: var(--border-hover);
+      background: #1f2631;
+    }
+
+    .dropzone-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .dropzone-sub {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: var(--mono);
+      margin-top: 4px;
+    }
+
+    .upload-status {
+      margin-top: 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      display: none;
+    }
+
+    details.drawer {
+      margin-top: 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--elevated);
+      padding: 8px 10px;
+    }
+
+    details.drawer summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .doc-list {
+      margin-top: 12px;
+      max-height: 360px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .doc-row {
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 9px 10px;
+    }
+
+    .doc-row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .doc-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .doc-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .mono-tag {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    .del-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: border-color 0.12s ease, color 0.12s ease;
+    }
+    .del-btn:hover {
+      border-color: var(--fail);
+      color: var(--fail);
+    }
+
+    .doc-preview {
+      margin-top: 5px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      background: var(--elevated);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-family: var(--sans);
+      font-size: 13px;
+      transition: border-color 0.12s ease;
+    }
+
+    input:hover, select:hover, textarea:hover {
+      border-color: var(--border-hover);
+    }
+
+    textarea {
+      min-height: 84px;
+      resize: vertical;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--blue);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.18);
+    }
+
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .chip-btn {
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      line-height: 1.35;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+    }
+    .chip-btn:hover {
+      border-color: var(--border-hover);
+      background: #202733;
+      color: var(--text);
+    }
+
+    .composer-card {
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .composer-top {
+      padding: 12px 14px;
+    }
+
+    .composer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+
+    .composer-field {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .composer-actions {
+      margin-left: auto;
+      display: flex;
+      align-items: flex-end;
+    }
+
+    @media (max-width: 900px) {
+      .composer-actions {
+        margin-left: 0;
+        width: 100%;
+      }
+      .composer-actions .btn-primary {
+        width: 100%;
+      }
+    }
+
+    .metric-bar {
+      display: grid;
+      grid-template-columns: 1.5fr repeat(4, 1fr);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    @media (max-width: 820px) {
+      .metric-bar { grid-template-columns: 1fr 1fr; }
+    }
+
+    .metric-cell {
+      padding: 12px 14px;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .metric-cell:last-child { border-right: none; }
+
+    .metric-label {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .metric-val {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.15;
+    }
+
+    .inline-controls {
+      display: grid;
+      grid-template-columns: minmax(140px, 180px) 68px minmax(160px, 190px) 84px minmax(120px, 1fr) auto;
+      gap: 10px;
+      align-items: end;
+      margin-top: 12px;
+    }
+
+    @media (max-width: 1080px) {
+      .composer-card {
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .composer-top {
+      padding: 12px 14px;
+    }
+
+    .composer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+
+    .composer-field {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .composer-actions {
+      margin-left: auto;
+      display: flex;
+      align-items: flex-end;
+    }
+
+    @media (max-width: 900px) {
+      .composer-actions {
+        margin-left: 0;
+        width: 100%;
+      }
+      .composer-actions .btn-primary {
+        width: 100%;
+      }
+    }
+
+    .metric-bar {
+      display: grid;
+      grid-template-columns: 1.5fr repeat(4, 1fr);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    @media (max-width: 820px) {
+      .metric-bar { grid-template-columns: 1fr 1fr; }
+    }
+
+    .metric-cell {
+      padding: 12px 14px;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .metric-cell:last-child { border-right: none; }
+
+    .metric-label {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .metric-val {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.15;
+    }
+
+    .inline-controls { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 640px) {
+      .composer-card {
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .composer-top {
+      padding: 12px 14px;
+    }
+
+    .composer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+
+    .composer-field {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .composer-actions {
+      margin-left: auto;
+      display: flex;
+      align-items: flex-end;
+    }
+
+    @media (max-width: 900px) {
+      .composer-actions {
+        margin-left: 0;
+        width: 100%;
+      }
+      .composer-actions .btn-primary {
+        width: 100%;
+      }
+    }
+
+    .metric-bar {
+      display: grid;
+      grid-template-columns: 1.5fr repeat(4, 1fr);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    @media (max-width: 820px) {
+      .metric-bar { grid-template-columns: 1fr 1fr; }
+    }
+
+    .metric-cell {
+      padding: 12px 14px;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .metric-cell:last-child { border-right: none; }
+
+    .metric-label {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .metric-val {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.15;
+    }
+
+    .inline-controls { grid-template-columns: 1fr; }
+    }
+
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .telemetry-cell {
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: var(--mono);
+    }
+
+    .telemetry-label {
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+    }
+
+    .telemetry-val {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--blue);
+      color: #ffffff;
+      border: 1px solid var(--blue);
+      border-radius: 6px;
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      height: 34px;
+      white-space: nowrap;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+    .btn-primary:hover { background: var(--blue-hover); }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .spinner {
+      width: 12px;
+      height: 12px;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: none;
+    }
+    .btn-primary.loading .spinner { display: inline-block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .alert-err {
+      display: none;
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 5px;
+      border: 1px solid var(--fail);
+      background: var(--fail-bg);
+      color: #ffdcd9;
+      font-family: var(--mono);
+      font-size: 11px;
+      white-space: pre-wrap;
+    }
+
+    .audit-result {
+      display: none;
+      margin-top: 14px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--elevated);
+      padding: 14px;
+    }
+
+    .conf-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .conf-score-block {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .conf-pct {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .conf-bar-wrap {
+      width: 140px;
+      height: 7px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .conf-bar-fill {
+      height: 100%;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge.pass { background: var(--pass-bg); color: var(--pass); border: 1px solid var(--pass); }
+    .badge.fail { background: var(--fail-bg); color: var(--fail); border: 1px solid var(--fail); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn); }
+
+    .breakdown-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .answer-box {
+      margin-top: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--pass);
+      border-radius: 6px;
+      padding: 16px 18px;
+    }
+    .answer-box.status-warn { border-left-color: var(--warn); }
+    .answer-box.status-fail { border-left-color: var(--fail); }
+
+    .answer-box h4 {
+      margin: 0 0 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      font-weight: 600;
+    }
+
+    .answer-box p {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+    }
+
+    .answer-formatted {
+      font-size: 13.5px;
+      line-height: 1.65;
+      max-width: 78ch;
+      color: var(--text);
+    }
+    .answer-formatted p {
+      margin: 0 0 8px;
+      white-space: normal;
+    }
+    .answer-formatted p:last-child { margin-bottom: 0; }
+    .answer-formatted ul, .answer-formatted ol {
+      margin: 6px 0 8px 18px;
+      padding: 0;
+    }
+    .answer-formatted li { margin-bottom: 5px; }
+
+    .cite-pill {
+      display: inline-block;
+      font-family: var(--mono);
+      background: #1f2633;
+      border: 1px solid #2f394a;
+      color: #9fb0c7;
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      margin: 0 2px;
+      vertical-align: baseline;
+    }
+
+    .low-conf-banner {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--warn);
+      background: var(--warn-bg);
+    }
+
+    .low-conf-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .low-conf-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #f3c677;
+    }
+
+    .low-conf-sub {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+    }
+
+    .strict-retry-btn {
+      background: var(--elevated);
+      color: var(--text);
+      border: 1px solid var(--warn);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .strict-retry-btn:hover {
+      background: var(--warn);
+      color: var(--bg);
+    }
+
+    .claim-audit-list {
+      margin-top: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px 14px;
+    }
+
+    .claim-audit-list h4 {
+      margin: 0 0 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      font-weight: 600;
+    }
+
+    .claim-audit-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 6px 0;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .claim-audit-row:first-of-type { border-top: none; }
+
+    .evidence-split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    @media (max-width: 820px) {
+      .evidence-split { grid-template-columns: 1fr; }
+    }
+
+    .evidence-col {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+    }
+
+    .evidence-col h4 {
+      margin: 0 0 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      font-weight: 600;
+    }
+
+    .chunk-card {
+      border: 1px solid var(--border);
+      background: var(--elevated);
+      border-radius: 6px;
+      padding: 9px 10px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+    }
+    .chunk-card:last-child { margin-bottom: 0; }
+
+    .chunk-head {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+
+    .triple-row {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 6px 9px;
+      border: 1px solid var(--border);
+      background: var(--elevated);
+      border-radius: 6px;
+      margin-bottom: 6px;
+      word-break: break-word;
+    }
+    .triple-row:last-child { margin-bottom: 0; }
+    .triple-pred { color: var(--blue); font-weight: 600; }
+
+    table.kg-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 12px;
+    }
+
+    table.kg-table th, table.kg-table td {
+      text-align: left;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      font-variant-numeric: tabular-nums;
+    }
+
+    table.kg-table th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      background: var(--elevated);
+      font-weight: 600;
+    }
+
+    table.kg-table tbody tr:hover {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    table.kg-table td.mono {
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .form-2col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 760px) {
+      .form-2col { grid-template-columns: 1fr; }
+    }
+
+    .feed-section {
+      margin-top: 20px;
+    }
+
+    .feed-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .feed-title h2 {
+      margin: 0;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .feed-empty {
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+    }
+
+    .report-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+
+    .report-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .violation-row {
+      margin-top: 8px;
+      padding: 8px 10px;
+      background: var(--fail-bg);
+      border: 1px solid rgba(248, 81, 73, 0.4);
+      border-radius: 4px;
+      font-size: 12px;
+    }
+
+    .violation-meta {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 600;
+      margin-bottom: 3px;
+    }
+
+    .fp-pre {
+      margin-top: 8px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 760px) {
+      .fp-pre { grid-template-columns: 1fr; }
+    }
+
+    .fp-box {
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .kg-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .view-toggle {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      overflow: hidden;
+      background: var(--elevated);
+    }
+
+    .view-btn {
+      background: transparent;
+      border: none;
+      border-right: 1px solid var(--border);
+      color: var(--muted);
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .view-btn:last-child { border-right: none; }
+    .view-btn.active {
+      background: var(--blue);
+      color: #ffffff;
+    }
+
+    .kg-canvas-wrap {
+      margin-top: 12px;
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      overflow: hidden;
+    }
+
+    #kg-canvas {
+      display: block;
+      width: 100%;
+      height: 460px;
+      cursor: grab;
+    }
+    #kg-canvas:active { cursor: grabbing; }
+
+    .kg-hint {
+      position: absolute;
+      left: 10px;
+      bottom: 8px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      background: rgba(18, 21, 26, 0.85);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 4px;
+      pointer-events: none;
+    }
+
+    .kg-islands-grid {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 14px;
+    }
+
+    @media (max-width: 560px) {
+      .kg-islands-grid { grid-template-columns: 1fr; }
+    }
+
+    .kg-island-card {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      overflow: hidden;
+    }
+
+    .kg-island-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--elevated);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .kg-island-canvas {
+      display: block;
+      width: 100%;
+      height: 360px;
+      cursor: grab;
+    }
+    .kg-island-canvas:active { cursor: grabbing; }
+
+    .kg-disconnected-banner {
+      display: none;
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--warn);
+      background: var(--warn-bg);
+      color: #f8d27a;
+      font-size: 12px;
+    }
+
+    .kg-inspector {
+      margin-top: 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--elevated);
+      padding: 10px 12px;
+      display: none;
+    }
+
+    .kg-legend {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .legend-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      background: var(--elevated);
+      border: 1.5px solid var(--blue);
+    }
+    .legend-swatch.leaf { border-color: var(--pass); }
+    .legend-swatch.bridge { border-color: var(--warn); }
+
+    .login-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 520px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 22px;
+      max-height: 92vh;
+      overflow-y: auto;
+    }
+
+    .quick-login-panel {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .quick-login-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .quick-login-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .quick-login-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 11px;
+    }
+
+    .quick-login-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .quick-login-creds {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .login-title {
+      margin: 0 0 4px;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .login-sub {
+      margin: 0 0 16px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .demo-accounts-grid {
+      margin-top: 8px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      max-height: 170px;
+      overflow-y: auto;
+    }
+
+    .demo-btn {
+      text-align: left;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 5px 8px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .demo-btn:hover { border-color: var(--blue); }
+
+    .user-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 3px 9px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--elevated);
+      font-size: 12px;
+    }
+
+    .admin-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 760px) {
+      .admin-kpi-grid { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="login-overlay" id="login-overlay">
+    <div class="login-card">
+      <h2 class="login-title">Semantic Checksum Engine</h2>
+      <p class="login-sub">Sign in to access Audited RAG, Knowledge Graph, and Telemetry.</p>
+      <div style="margin-bottom:10px;">
+        <label for="login-username">Username</label>
+        <input id="login-username" type="text" placeholder="Enter username (e.g., admin or aarav.sharma)" autocomplete="username" />
+      </div>
+      <div style="margin-bottom:12px;">
+        <label for="login-password">Password</label>
+        <input id="login-password" type="password" placeholder="Password" autocomplete="current-password" />
+      </div>
+      <button type="button" class="btn-primary" id="login-btn" style="width:100%;">
+        <span class="spinner"></span>
+        <span>Sign In</span>
+      </button>
+      <div class="alert-err" id="login-error"></div>
+
+      <div class="quick-login-panel">
+        <div class="quick-login-title">Quick Login / Demo Credentials</div>
+        <div class="quick-login-list" id="quick-login-list">
+          <div style="font-size:11px; color:var(--muted);">Loading accounts...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-title">Semantic Checksum Engine</span>
+      <span class="mono-tag" style="font-size:10px;">UI v2</span>
+      <span class="status-chip">
+        <span class="dot reconnecting" id="sse-dot"></span>
+        <span id="sse-text">Reconnecting</span>
+      </span>
+      <span class="status-chip" id="env-chip">ENV: checking...</span>
+    </div>
+    <div class="kpi-strip">
+      <div class="kpi-cell"><span class="kpi-label">CHECKS</span><span class="kpi-val" id="kpi-total">0</span></div>
+      <div class="kpi-cell"><span class="kpi-label">PASSED</span><span class="kpi-val pass" id="kpi-passed">0</span></div>
+      <div class="kpi-cell"><span class="kpi-label">FAILED</span><span class="kpi-val fail" id="kpi-failed">0</span></div>
+      <div class="kpi-cell"><span class="kpi-label">AVG RISK</span><span class="kpi-val" id="kpi-avg">0</span></div>
+      <div class="user-chip" id="user-chip" style="display:none;">
+        <span id="user-display-name"></span>
+        <span id="user-role-badge"></span>
+        <button type="button" class="chip-btn" id="logout-btn">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="nav-tabs">
+    <button class="tab-btn active" data-tab="tab-rag">Audited RAG &amp; Checksum</button>
+    <button class="tab-btn" data-tab="tab-kg">Knowledge Graph</button>
+    <button class="tab-btn" data-tab="tab-admin" id="tab-admin-btn" style="display:none;">Admin Monitor</button>
+  </nav>
+
+  <main class="main">
+    <!-- TAB 1: AUDITED RAG & KG -->
+    <section id="tab-rag" class="tab-panel active">
+      <div class="rag-grid">
+        <aside class="panel">
+          <h3 class="panel-title">Knowledge Base &amp; Upload</h3>
+          <div class="dropzone" id="dropzone">
+            <div class="dropzone-title">Drop file or click to upload</div>
+            <div class="dropzone-sub">.pdf .docx .txt .md .csv .json</div>
+            <input id="upload-input" type="file" accept=".pdf,.docx,.txt,.md,.csv,.json" style="display:none;" />
+          </div>
+          <div class="upload-status" id="upload-status"></div>
+          <div class="alert-err" id="upload-error"></div>
+
+          <div class="telemetry-grid">
+            <div class="telemetry-cell">
+              <div class="telemetry-label">DOCS</div>
+              <div class="telemetry-val" id="tel-docs">0</div>
+            </div>
+            <div class="telemetry-cell">
+              <div class="telemetry-label">CHUNKS</div>
+              <div class="telemetry-val" id="tel-chunks">0</div>
+            </div>
+            <div class="telemetry-cell">
+              <div class="telemetry-label">KG TRIPLES</div>
+              <div class="telemetry-val" id="tel-triples">0</div>
+            </div>
+            <div class="telemetry-cell">
+              <div class="telemetry-label">VERIFIER</div>
+              <div class="telemetry-val" id="tel-verifier">Tier 1 Only</div>
+            </div>
+          </div>
+
+          <div class="doc-list" id="doc-list">
+            <div class="doc-preview">Loading documents...</div>
+          </div>
+        </aside>
+
+        <section class="panel">
+          <h3 class="panel-title">Audited Q&amp;A + Deterministic Confidence</h3>
+          <div class="presets" id="dynamic-suggestions"></div>
+
+          <div class="composer-card">
+            <div class="composer-top">
+              <label for="rag-question">Query</label>
+              <input id="rag-question" type="text" placeholder="Ask a question against indexed chunks &amp; KG facts..." />
+            </div>
+            <div class="composer-bar">
+              <div class="composer-field" style="flex: 1 1 150px;">
+                <label for="rag-scope">Scope</label>
+                <select id="rag-scope">
+                  <option value="">All Documents</option>
+                </select>
+              </div>
+              <div class="composer-field" style="width: 72px;">
+                <label for="rag-topk">Top-K</label>
+                <select id="rag-topk">
+                  <option value="1">1</option>
+                  <option value="2" selected>2</option>
+                  <option value="3">3</option>
+                </select>
+              </div>
+              <div class="composer-field" style="flex: 1 1 165px;">
+                <label for="rag-model">Model</label>
+                <select id="rag-model"></select>
+              </div>
+              <div class="composer-field" style="width: 86px;">
+                <label for="rag-strict">Grounding</label>
+                <label style="display:flex; align-items:center; gap:6px; height:34px; margin:0; padding:0 8px; background:var(--elevated); border:1px solid var(--border); border-radius:6px; cursor:pointer; font-weight:500; text-transform:none; letter-spacing:normal; color:var(--text);">
+                  <input id="rag-strict" type="checkbox" style="width:auto; margin:0;" />
+                  <span>Strict</span>
+                </label>
+              </div>
+              <div class="composer-field" style="flex: 1 1 160px;">
+                <label for="rag-key">API Key (Optional)</label>
+                <input id="rag-key" type="password" placeholder="Uses .env GEMINI_API_KEY if blank" />
+              </div>
+              <div class="composer-actions">
+                <button type="button" class="btn-primary" id="run-rag-btn">
+                  <span class="spinner"></span>
+                  <span>Run Audited Query</span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="alert-err" id="rag-error"></div>
+
+          <div class="audit-result" id="rag-result"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- TAB 2: KNOWLEDGE GRAPH INSPECTOR -->
+    <section id="tab-kg" class="tab-panel">
+      <div class="panel">
+        <div class="kg-toolbar">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <h3 class="panel-title" style="margin:0;">Knowledge Graph</h3>
+            <span class="mono-tag" id="kg-count">0 triples</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div class="kg-legend">
+              <span class="legend-item"><span class="legend-swatch"></span>Hub Entity</span>
+              <span class="legend-item"><span class="legend-swatch leaf"></span>Connected Entity</span>
+              <span class="legend-item"><span class="legend-swatch bridge"></span>Cross-Doc Bridge</span>
+              <span>Click node to focus</span>
+            </div>
+            <div class="view-toggle">
+              <button type="button" class="view-btn active" data-kg-view="graph">Graph View</button>
+              <button type="button" class="view-btn" data-kg-view="table">Table View</button>
+              <button type="button" class="view-btn" data-kg-view="split">Split View</button>
+            </div>
+            <button type="button" class="chip-btn" id="kg-rebuild-btn">Rebuild Graph</button>
+            <button type="button" class="chip-btn" id="kg-fit-btn">Fit to Screen</button>
+            <button type="button" class="chip-btn" id="kg-reset-btn">Reset View</button>
+          </div>
+        </div>
+        <div class="form-2col" style="margin-top: 10px;">
+          <div>
+            <label for="kg-doc-filter">Filter by Document</label>
+            <select id="kg-doc-filter">
+              <option value="">All Documents</option>
+            </select>
+          </div>
+          <div>
+            <label for="kg-keyword-filter">Keyword Filter</label>
+            <input id="kg-keyword-filter" type="text" placeholder="Filter subject, predicate, or object..." />
+          </div>
+        </div>
+        <div id="kg-rebuild-status" class="claim-audit-list" style="display:none; margin-top:10px;"></div>
+        <div id="kg-disconnected-banner" class="kg-disconnected-banner"></div>
+
+        <div id="kg-graph-section">
+          <div class="kg-islands-grid" id="kg-islands-grid" style="display:none;"></div>
+          <div class="kg-canvas-wrap" id="kg-single-wrap">
+            <canvas id="kg-canvas"></canvas>
+            <div class="kg-hint">Drag node to move · Drag canvas to pan · Scroll to zoom · Click node to inspect</div>
+          </div>
+          <div class="kg-inspector" id="kg-inspector"></div>
+        </div>
+
+        <div id="kg-table-section" style="overflow-x:auto; display:none;">
+          <div id="kg-cluster-tables" style="display:none;"></div>
+          <table class="kg-table" id="kg-single-table">
+            <thead>
+              <tr>
+                <th>Document</th>
+                <th>Subject</th>
+                <th>Predicate</th>
+                <th>Object</th>
+              </tr>
+            </thead>
+            <tbody id="kg-tbody">
+              <tr><td colspan="4" style="color:var(--muted);">Loading triples...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ADMIN MONITOR -->
+    <section id="tab-admin" class="tab-panel">
+      <div class="admin-kpi-grid">
+        <div class="telemetry-cell">
+          <div class="telemetry-label">TOTAL LOGINS</div>
+          <div class="telemetry-val" id="adm-logins">0</div>
+        </div>
+        <div class="telemetry-cell">
+          <div class="telemetry-label">DOCS UPLOADED</div>
+          <div class="telemetry-val" id="adm-uploads">0</div>
+        </div>
+        <div class="telemetry-cell">
+          <div class="telemetry-label">QUERIES RUN</div>
+          <div class="telemetry-val" id="adm-queries">0</div>
+        </div>
+        <div class="telemetry-cell">
+          <div class="telemetry-label">TRACKED USERS</div>
+          <div class="telemetry-val" id="adm-users">0</div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom: 16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+          <h3 class="panel-title" style="margin:0;">User Management &amp; Activity Summary</h3>
+          <button type="button" class="chip-btn" id="admin-refresh-btn">Refresh</button>
+        </div>
+        <div style="display:grid; grid-template-columns: 1fr 1fr 1fr 100px auto; gap:8px; align-items:end; margin-top:10px; margin-bottom:10px;">
+          <div>
+            <label for="new-user-username">Username</label>
+            <input id="new-user-username" type="text" placeholder="e.g., analyst1" />
+          </div>
+          <div>
+            <label for="new-user-display">Display Name</label>
+            <input id="new-user-display" type="text" placeholder="e.g., Maya Lin" />
+          </div>
+          <div>
+            <label for="new-user-password">Password</label>
+            <input id="new-user-password" type="password" placeholder="Password" />
+          </div>
+          <div>
+            <label for="new-user-role">Role</label>
+            <select id="new-user-role">
+              <option value="user" selected>user</option>
+              <option value="admin">admin</option>
+            </select>
+          </div>
+          <button type="button" class="btn-primary" id="add-user-btn">
+            <span class="spinner"></span>
+            <span>Add User</span>
+          </button>
+        </div>
+        <div class="alert-err" id="admin-user-error"></div>
+        <div style="overflow-x:auto;">
+          <table class="kg-table">
+            <thead>
+              <tr>
+                <th>Username</th>
+                <th>Name</th>
+                <th>Role</th>
+                <th>Last Login Time</th>
+                <th>Uploads</th>
+                <th>Queries</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="admin-users-tbody">
+              <tr><td colspan="7" style="color:var(--muted);">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3 class="panel-title">Live Activity Audit Log</h3>
+        <div class="form-2col" style="margin-bottom:10px;">
+          <div>
+            <label for="admin-user-filter">Filter by User</label>
+            <select id="admin-user-filter">
+              <option value="">All Users</option>
+            </select>
+          </div>
+          <div>
+            <label for="admin-action-filter">Filter by Action</label>
+            <select id="admin-action-filter">
+              <option value="">All Actions</option>
+              <option value="LOGIN">LOGIN</option>
+              <option value="UPLOAD_DOC">UPLOAD_DOC</option>
+              <option value="RAG_QUERY">RAG_QUERY</option>
+            </select>
+          </div>
+        </div>
+        <div style="overflow-x:auto; max-height:420px; overflow-y:auto;">
+          <table class="kg-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>User</th>
+                <th>Action</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody id="admin-logs-tbody">
+              <tr><td colspan="4" style="color:var(--muted);">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- REAL-TIME INTEGRITY FEED -->
+    <section class="feed-section">
+      <div class="feed-title">
+        <h2>Real-Time Integrity Feed</h2>
+      </div>
+      <div id="feed-container">
+        <div class="feed-empty" id="feed-empty">No integrity reports recorded yet.</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const reports = [];
+    const seenIds = new Set();
+    let allDocuments = [];
+    let allTriples = [];
+    let kgRelations = [];
+    let kgClusters = [];
+    let islandCleanups = [];
+    let authToken = localStorage.getItem("auth_token") || "";
+    let currentUser = null;
+    let adminData = { users: [], logs: [] };
+    let appInitialized = false;
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    async function fetchJsonStrict(url, options = {}) {
+      const headers = new Headers(options.headers || {});
+      if (authToken) {
+        headers.set("Authorization", `Bearer ${authToken}`);
+      }
+      const res = await fetch(url, { ...options, headers });
+      const rawText = await res.text();
+      let data = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+      if (!res.ok) {
+        throw new Error((data && data.error) || rawText || `HTTP ${res.status}`);
+      }
+      if (data === null) {
+        throw new Error("Empty or invalid JSON response from server.");
+      }
+      return data;
+    }
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(btn.dataset.tab).classList.add("active");
+        if (btn.dataset.tab === "tab-kg") {
+          renderKgAll();
+        } else if (btn.dataset.tab === "tab-admin") {
+          loadAdminActivity();
+        }
+      });
+    });
+
+    // Dynamic Runtime Config
+    async function loadConfig() {
+      const chip = document.getElementById("env-chip");
+      const modelSelect = document.getElementById("rag-model");
+      try {
+        const cfg = await fetchJsonStrict("/api/v1/config");
+        chip.textContent = cfg.has_env_key
+          ? `ENV: KEY SET (${cfg.default_model})`
+          : `ENV: NO KEY (${cfg.default_model})`;
+        document.getElementById("tel-verifier").textContent = cfg.verifier_label || "Tier 1 Only";
+
+        const prevVal = modelSelect.value;
+        const models = cfg.available_models || [cfg.default_model];
+        modelSelect.innerHTML = models
+          .map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`)
+          .join("");
+        if (prevVal && models.includes(prevVal)) {
+          modelSelect.value = prevVal;
+        } else {
+          modelSelect.value = cfg.default_model;
+        }
+      } catch {
+        chip.textContent = "ENV: ERROR";
+      }
+    }
+
+    async function loadUserPreferences() {
+      if (!authToken) return;
+      try {
+        const prefs = await fetchJsonStrict("/api/v1/user/preferences");
+        const scopeEl = document.getElementById("rag-scope");
+        const topkEl = document.getElementById("rag-topk");
+        const modelEl = document.getElementById("rag-model");
+        const strictEl = document.getElementById("rag-strict");
+
+        if (prefs.default_scope && Array.from(scopeEl.options).some((o) => o.value === prefs.default_scope)) {
+          scopeEl.value = prefs.default_scope;
+        }
+        if (prefs.default_top_k) {
+          topkEl.value = String(prefs.default_top_k);
+        }
+        if (prefs.default_model && Array.from(modelEl.options).some((o) => o.value === prefs.default_model)) {
+          modelEl.value = prefs.default_model;
+        }
+        strictEl.checked = Boolean(prefs.strict_mode_default);
+      } catch {}
+    }
+
+    async function saveUserPreferences() {
+      if (!authToken) return;
+      try {
+        await fetchJsonStrict("/api/v1/user/preferences", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            default_scope: document.getElementById("rag-scope").value,
+            default_top_k: Number(document.getElementById("rag-topk").value),
+            default_model: document.getElementById("rag-model").value,
+            strict_mode_default: document.getElementById("rag-strict").checked
+          })
+        });
+      } catch {}
+    }
+
+    function updateTelemetry() {
+      const docCount = allDocuments.length;
+      const chunkCount = allDocuments.reduce((acc, d) => acc + (d.chunks || []).length, 0);
+      document.getElementById("tel-docs").textContent = docCount;
+      document.getElementById("tel-chunks").textContent = chunkCount;
+      document.getElementById("tel-triples").textContent = allTriples.length;
+    }
+
+    async function loadDynamicSuggestions() {
+      const box = document.getElementById("dynamic-suggestions");
+      if (allDocuments.length === 0) {
+        box.innerHTML = `<span style="font-size:11px; color:var(--muted);">Upload a PDF, DOCX, or text file on the left to start auditing.</span>`;
+        return;
+      }
+      const docId = document.getElementById("rag-scope").value;
+      const url = docId
+        ? `/api/v1/user/suggestions?doc_id=${encodeURIComponent(docId)}`
+        : "/api/v1/user/suggestions";
+      try {
+        const res = await fetchJsonStrict(url);
+        const suggestions = res.suggestions || [];
+        if (suggestions.length === 0) {
+          box.innerHTML = `<span style="font-size:11px; color:var(--muted);">Ask any question about your indexed documents below.</span>`;
+          return;
+        }
+        box.innerHTML = suggestions.map((q) => `
+          <button type="button" class="chip-btn dyn-suggest" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>
+        `).join("");
+
+        box.querySelectorAll(".dyn-suggest").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const q = btn.dataset.q || "";
+            document.getElementById("rag-question").value = q;
+            executeRagQuery(q, document.getElementById("rag-strict").checked, true);
+          });
+        });
+      } catch {
+        box.innerHTML = "";
+      }
+    }
+
+    ["rag-scope", "rag-topk", "rag-model", "rag-strict"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", () => {
+        saveUserPreferences();
+        if (id === "rag-scope") loadDynamicSuggestions();
+      });
+    });
+
+    // KPIs
+    function updateKpis() {
+      const total = reports.length;
+      const passed = reports.filter((r) => r.status === "Passed").length;
+      const failed = total - passed;
+      const avg = total === 0 ? 0 : Math.round(reports.reduce((acc, r) => acc + r.risk_score, 0) / total);
+
+      document.getElementById("kpi-total").textContent = total;
+      document.getElementById("kpi-passed").textContent = passed;
+      document.getElementById("kpi-failed").textContent = failed;
+      document.getElementById("kpi-avg").textContent = avg;
+    }
+
+    function refreshKgDocDropdown() {
+      const filterEl = document.getElementById("kg-doc-filter");
+      const prevFilter = filterEl.value;
+      const counts = new Map();
+      allTriples.forEach((t) => {
+        if (t.doc_id) {
+          const key = String(t.doc_id);
+          counts.set(key, (counts.get(key) || 0) + 1);
+        }
+      });
+      filterEl.innerHTML = `<option value="">All Documents (${allTriples.length})</option>` +
+        allDocuments.map((d) => {
+          const c = counts.get(String(d.id)) || 0;
+          return `<option value="${escapeHtml(d.id)}">${escapeHtml(d.title)} (${c})</option>`;
+        }).join("");
+      if (prevFilter && allDocuments.some((d) => String(d.id) === String(prevFilter))) {
+        filterEl.value = prevFilter;
+      } else {
+        filterEl.value = "";
+      }
+    }
+
+    // Documents & Upload
+    async function loadDocuments() {
+      const listEl = document.getElementById("doc-list");
+      const scopeEl = document.getElementById("rag-scope");
+      try {
+        allDocuments = await fetchJsonStrict("/api/v1/documents");
+        const prevScope = scopeEl.value;
+        scopeEl.innerHTML = `<option value="">All Documents</option>` +
+          allDocuments.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.title)}</option>`).join("");
+        scopeEl.value = prevScope;
+        refreshKgDocDropdown();
+
+        updateTelemetry();
+        loadDynamicSuggestions();
+
+        if (allDocuments.length === 0) {
+          listEl.innerHTML = `<div class="doc-preview">No documents in knowledge base.</div>`;
+          return;
+        }
+        listEl.innerHTML = allDocuments.map((d) => {
+          const preview = d.content.length > 100 ? `${d.content.slice(0, 100)}...` : d.content;
+          return `
+            <div class="doc-row">
+              <div class="doc-row-top">
+                <span class="doc-name" title="${escapeHtml(d.title)}">${escapeHtml(d.title)}</span>
+                <div class="doc-meta">
+                  <span class="mono-tag">${escapeHtml(d.file_type || "text")}</span>
+                  <span class="mono-tag">${escapeHtml((d.chunks || []).length)}c</span>
+                  <button type="button" class="del-btn" data-doc-id="${escapeHtml(d.id)}">Delete</button>
+                </div>
+              </div>
+              <div class="doc-preview">${escapeHtml(preview)}</div>
+            </div>
+          `;
+        }).join("");
+
+        listEl.querySelectorAll(".del-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const id = btn.dataset.docId;
+            try {
+              await fetchJsonStrict(`/api/v1/documents/${encodeURIComponent(id)}`, { method: "DELETE" });
+              await Promise.all([loadDocuments(), loadKgTriples()]);
+            } catch (err) {
+              const errEl = document.getElementById("upload-error");
+              errEl.textContent = err.message;
+              errEl.style.display = "block";
+            }
+          });
+        });
+      } catch (err) {
+        listEl.innerHTML = `<div class="doc-preview">Failed to load: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function uploadFile(file) {
+      if (!file) return;
+      const statusEl = document.getElementById("upload-status");
+      const errEl = document.getElementById("upload-error");
+      errEl.style.display = "none";
+      statusEl.style.display = "block";
+      statusEl.textContent = `Uploading & parsing ${file.name}...`;
+
+      const form = new FormData();
+      form.append("file", file);
+
+      try {
+        const doc = await fetchJsonStrict("/api/v1/documents/upload", {
+          method: "POST",
+          body: form
+        });
+        statusEl.textContent = `Indexed "${doc.title}" (${(doc.chunks || []).length} chunks).`;
+        await Promise.all([loadDocuments(), loadKgTriples()]);
+      } catch (err) {
+        statusEl.style.display = "none";
+        errEl.textContent = err.message;
+        errEl.style.display = "block";
+      }
+    }
+
+    const dropzone = document.getElementById("dropzone");
+    const uploadInput = document.getElementById("upload-input");
+    dropzone.addEventListener("click", () => uploadInput.click());
+    uploadInput.addEventListener("change", () => {
+      if (uploadInput.files && uploadInput.files[0]) {
+        uploadFile(uploadInput.files[0]);
+        uploadInput.value = "";
+      }
+    });
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        uploadFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    // Knowledge Graph Inspector & Interactive Canvas
+    let kgViewMode = "graph";
+    let kgNodes = [];
+    let kgEdges = [];
+    let selectedNodeId = null;
+    let hoveredNodeId = null;
+    let kgCam = { x: 0, y: 0, scale: 1 };
+    let dragState = { mode: null, node: null, startX: 0, startY: 0, moved: false };
+
+    document.querySelectorAll(".view-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".view-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        kgViewMode = btn.dataset.kgView;
+        const graphSec = document.getElementById("kg-graph-section");
+        const tableSec = document.getElementById("kg-table-section");
+        graphSec.style.display = (kgViewMode === "graph" || kgViewMode === "split") ? "block" : "none";
+        tableSec.style.display = (kgViewMode === "table" || kgViewMode === "split") ? "block" : "none";
+        if (kgViewMode !== "table") {
+          fitKgToScreen();
+        }
+      });
+    });
+
+    function getFilteredTriples() {
+      const selectedDocId = document.getElementById("kg-doc-filter").value;
+      const kw = document.getElementById("kg-keyword-filter").value.trim().toLowerCase();
+      return allTriples.filter((t) => {
+        if (selectedDocId && String(t.doc_id) !== String(selectedDocId)) {
+          return false;
+        }
+        if (kw && !`${t.doc_title} ${t.subject} ${t.predicate} ${t.object}`.toLowerCase().includes(kw)) {
+          return false;
+        }
+        return true;
+      });
+    }
+
+    async function loadKgTriples() {
+      try {
+        const res = await fetchJsonStrict("/api/v1/kg");
+        if (Array.isArray(res)) {
+          allTriples = res;
+          kgRelations = [];
+          kgClusters = [];
+        } else {
+          allTriples = res.triples || [];
+          kgRelations = res.relations || [];
+          kgClusters = res.clusters || [];
+        }
+        refreshKgDocDropdown();
+        updateTelemetry();
+        loadDynamicSuggestions();
+        renderKgAll();
+      } catch (err) {
+        document.getElementById("kg-tbody").innerHTML =
+          `<tr><td colspan="4" style="color:var(--fail);">Error: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    function renderKgAll() {
+      const filtered = getFilteredTriples();
+      document.getElementById("kg-count").textContent = `${filtered.length} triple(s)`;
+      renderKgTable(filtered);
+
+      const selectedDocId = document.getElementById("kg-doc-filter").value;
+      const bannerEl = document.getElementById("kg-disconnected-banner");
+      const islandsGrid = document.getElementById("kg-islands-grid");
+      const singleWrap = document.getElementById("kg-single-wrap");
+
+      islandCleanups.forEach((fn) => fn());
+      islandCleanups = [];
+
+      if (!selectedDocId && kgClusters.length >= 2) {
+        const disconn = kgRelations.filter((r) => !r.connected);
+        const pairDesc = disconn
+          .slice(0, 3)
+          .map((r) => `${r.doc_a_title} & ${r.doc_b_title} (${Math.round(r.similarity_score * 100)}% sim)`)
+          .join("; ");
+        bannerEl.innerHTML = `<strong>No semantic connection detected</strong>${pairDesc ? ` between ${escapeHtml(pairDesc)}` : ""} &mdash; displayed as ${escapeHtml(kgClusters.length)} separate clusters.`;
+        bannerEl.style.display = "block";
+
+        singleWrap.style.display = "none";
+        islandsGrid.style.display = "grid";
+        islandsGrid.innerHTML = "";
+        document.getElementById("kg-inspector").style.display = "none";
+
+        kgClusters.forEach((cluster, idx) => {
+          const clusterDocSet = new Set(cluster.doc_ids.map(String));
+          const clusterTriples = filtered.filter((t) => clusterDocSet.has(String(t.doc_id)));
+
+          const card = document.createElement("div");
+          card.className = "kg-island-card";
+          card.innerHTML = `
+            <div class="kg-island-head">
+              <span>${escapeHtml(cluster.doc_titles.join(" + "))}</span>
+              <span class="mono-tag">${escapeHtml(clusterTriples.length)} triple(s)</span>
+            </div>
+            <div style="position:relative;">
+              <canvas class="kg-island-canvas" id="kg-island-canvas-${idx}"></canvas>
+              <div class="kg-hint">Drag · Zoom · Click node</div>
+            </div>
+          `;
+          islandsGrid.appendChild(card);
+
+          const canvasEl = card.querySelector("canvas");
+          const cleanup = mountGraphCanvas(canvasEl, clusterTriples, 360);
+          islandCleanups.push(cleanup);
+        });
+      } else {
+        bannerEl.style.display = "none";
+        islandsGrid.style.display = "none";
+        islandsGrid.innerHTML = "";
+        singleWrap.style.display = "block";
+        buildKgGraph(filtered);
+      }
+    }
+
+    function renderKgTable(filtered) {
+      const tbody = document.getElementById("kg-tbody");
+      const singleTable = document.getElementById("kg-single-table");
+      const clusterTables = document.getElementById("kg-cluster-tables");
+      const selectedDocId = document.getElementById("kg-doc-filter").value;
+
+      if (!selectedDocId && kgClusters.length >= 2) {
+        singleTable.style.display = "none";
+        clusterTables.style.display = "flex";
+        clusterTables.style.flexDirection = "column";
+        clusterTables.style.gap = "12px";
+
+        clusterTables.innerHTML = kgClusters.map((cluster) => {
+          const clusterDocSet = new Set(cluster.doc_ids.map(String));
+          const clusterTriples = filtered.filter((t) => clusterDocSet.has(String(t.doc_id)));
+          const rowsHtml = clusterTriples.length === 0
+            ? `<tr><td colspan="4" style="color:var(--muted);">No triples match filter in this cluster.</td></tr>`
+            : clusterTriples.map((t) => `
+                <tr>
+                  <td>${escapeHtml(t.doc_title)}</td>
+                  <td class="mono">${escapeHtml(t.subject)}</td>
+                  <td class="mono" style="color:var(--blue);">${escapeHtml(t.predicate)}</td>
+                  <td class="mono">${escapeHtml(t.object)}</td>
+                </tr>
+              `).join("");
+          return `
+            <div class="kg-island-card">
+              <div class="kg-island-head">
+                <span>${escapeHtml(cluster.doc_titles.join(" + "))}</span>
+                <span class="mono-tag">${escapeHtml(clusterTriples.length)} triple(s)</span>
+              </div>
+              <div style="overflow-x:auto;">
+                <table class="kg-table">
+                  <thead>
+                    <tr>
+                      <th>Document</th>
+                      <th>Subject</th>
+                      <th>Predicate</th>
+                      <th>Object</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rowsHtml}</tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        }).join("");
+        return;
+      }
+
+      clusterTables.style.display = "none";
+      clusterTables.innerHTML = "";
+      singleTable.style.display = "table";
+
+      if (filtered.length === 0) {
+        const msg = selectedDocId
+          ? "No triples extracted for this document yet. Click 'Rebuild Graph' above."
+          : "No triples match filter.";
+        tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);">${escapeHtml(msg)}</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = filtered.map((t) => `
+        <tr>
+          <td>${escapeHtml(t.doc_title)}</td>
+          <td class="mono">${escapeHtml(t.subject)}</td>
+          <td class="mono" style="color:var(--blue);">${escapeHtml(t.predicate)}</td>
+          <td class="mono">${escapeHtml(t.object)}</td>
+        </tr>
+      `).join("");
+    }
+
+    function mountGraphCanvas(canvas, triples, fixedHeight = 360) {
+      let localNodes = [];
+      let localEdges = [];
+      let localSelectedId = null;
+      let localHoveredId = null;
+      let localCam = { x: 0, y: 0, scale: 1 };
+      let localDrag = { mode: null, node: null, startX: 0, startY: 0, moved: false };
+
+      const resize = () => {
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.max(280, rect.width || 460);
+        canvas.width = w * dpr;
+        canvas.height = fixedHeight * dpr;
+        canvas.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+
+      const layout = () => {
+        const nodeMap = new Map();
+        localEdges = [];
+        const ctx = canvas.getContext("2d");
+        ctx.font = "600 11px Inter, -apple-system, sans-serif";
+
+        triples.forEach((t) => {
+          const sKey = t.subject.trim().toLowerCase();
+          const oKey = t.object.trim().toLowerCase();
+          if (!sKey || !oKey) return;
+          for (const [k, rawLbl] of [[sKey, t.subject.trim()], [oKey, t.object.trim()]]) {
+            if (!nodeMap.has(k)) {
+              const shortLbl = rawLbl.length > 26 ? `${rawLbl.slice(0, 24)}..` : rawLbl;
+              const tw = ctx.measureText(shortLbl).width;
+              nodeMap.set(k, {
+                id: k,
+                label: rawLbl,
+                shortLabel: shortLbl,
+                w: Math.max(88, Math.min(200, tw + 22)),
+                h: 28,
+                degree: 0,
+                docIds: new Set(),
+                docTitles: new Set(),
+                x: 0,
+                y: 0,
+                vx: 0,
+                vy: 0
+              });
+            }
+          }
+          const sNode = nodeMap.get(sKey);
+          const oNode = nodeMap.get(oKey);
+          sNode.degree += 1;
+          oNode.degree += 1;
+          if (t.doc_id) {
+            sNode.docIds.add(t.doc_id);
+            oNode.docIds.add(t.doc_id);
+          }
+          if (t.doc_title) {
+            sNode.docTitles.add(t.doc_title);
+            oNode.docTitles.add(t.doc_title);
+          }
+          localEdges.push({ source: sNode, target: oNode, predicate: t.predicate, triple: t });
+        });
+
+        localNodes = Array.from(nodeMap.values());
+        const n = localNodes.length;
+        localNodes.forEach((node, idx) => {
+          const angle = (2 * Math.PI * idx) / Math.max(1, n);
+          const r = Math.max(140, n * 20);
+          node.x = Math.cos(angle) * r;
+          node.y = Math.sin(angle) * r;
+        });
+
+        const minDistance = 145;
+        for (let iter = 0; iter < 180; iter++) {
+          for (let i = 0; i < n; i++) {
+            for (let j = i + 1; j < n; j++) {
+              const a = localNodes[i];
+              const b = localNodes[j];
+              const dx = b.x - a.x;
+              const dy = b.y - a.y;
+              const dist = Math.sqrt(dx * dx + dy * dy) || 0.1;
+              const rep = 11000 / (dist * dist + 100);
+              let fx = (dx / dist) * rep;
+              let fy = (dy / dist) * rep;
+              if (dist < minDistance) {
+                const push = (minDistance - dist) * 0.16;
+                fx += (dx / dist) * push;
+                fy += (dy / dist) * push;
+              }
+              a.vx -= fx; a.vy -= fy;
+              b.vx += fx; b.vy += fy;
+            }
+          }
+          localEdges.forEach((e) => {
+            const dx = e.target.x - e.source.x;
+            const dy = e.target.y - e.source.y;
+            const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+            const f = (dist - 190) * 0.035;
+            e.source.vx += (dx / dist) * f;
+            e.source.vy += (dy / dist) * f;
+            e.target.vx -= (dx / dist) * f;
+            e.target.vy -= (dy / dist) * f;
+          });
+          localNodes.forEach((node) => {
+            node.vx = (node.vx - node.x * 0.007) * 0.8;
+            node.vy = (node.vy - node.y * 0.007) * 0.8;
+            node.x += node.vx;
+            node.y += node.vy;
+          });
+        }
+      };
+
+      const fit = () => {
+        resize();
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const w = Math.max(280, rect.width || 460);
+        if (localNodes.length === 0) {
+          localCam = { x: w / 2, y: fixedHeight / 2, scale: 1 };
+          draw();
+          return;
+        }
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        localNodes.forEach((n) => {
+          minX = Math.min(minX, n.x - n.w / 2);
+          maxX = Math.max(maxX, n.x + n.w / 2);
+          minY = Math.min(minY, n.y - n.h / 2);
+          maxY = Math.max(maxY, n.y + n.h / 2);
+        });
+        const pad = 45;
+        const bw = Math.max(100, maxX - minX + pad * 2);
+        const bh = Math.max(100, maxY - minY + pad * 2);
+        const scale = Math.min(1.15, Math.max(0.35, Math.min(w / bw, fixedHeight / bh)));
+        localCam = {
+          scale,
+          x: w / 2 - ((minX + maxX) / 2) * scale,
+          y: fixedHeight / 2 - ((minY + maxY) / 2) * scale
+        };
+        draw();
+      };
+
+      const draw = () => {
+        const ctx = canvas.getContext("2d");
+        const dpr = window.devicePixelRatio || 1;
+        const w = canvas.width / dpr;
+        const h = canvas.height / dpr;
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = "#0b0d10";
+        ctx.fillRect(0, 0, w, h);
+
+        if (localNodes.length === 0) {
+          ctx.fillStyle = "#8b949e";
+          ctx.font = "12px Inter, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("No triples for this cluster.", w / 2, h / 2);
+          return;
+        }
+
+        const activeId = localSelectedId || localHoveredId;
+        const connectedIds = new Set();
+        if (activeId) {
+          connectedIds.add(activeId);
+          localEdges.forEach((e) => {
+            if (e.source.id === activeId) connectedIds.add(e.target.id);
+            if (e.target.id === activeId) connectedIds.add(e.source.id);
+          });
+        }
+
+        ctx.save();
+        ctx.translate(localCam.x, localCam.y);
+        ctx.scale(localCam.scale, localCam.scale);
+
+        localEdges.forEach((e, idx) => {
+          const isH = activeId && (e.source.id === activeId || e.target.id === activeId);
+          const dim = activeId && !isH;
+          const dx = e.target.x - e.source.x;
+          const dy = e.target.y - e.source.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const ux = dx / dist;
+          const uy = dy / dist;
+          const pS = rectBorderPoint(e.source, ux, uy);
+          const pE = rectBorderPoint(e.target, -ux, -uy);
+          const tx = pE.x - ux * 6;
+          const ty = pE.y - uy * 6;
+
+          ctx.strokeStyle = isH ? "#2f81f7" : dim ? "#1a1f27" : "#30363d";
+          ctx.lineWidth = isH ? 1.8 : 1.2;
+          ctx.beginPath();
+          ctx.moveTo(pS.x, pS.y);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+
+          const angle = Math.atan2(dy, dx);
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.beginPath();
+          ctx.moveTo(pE.x, pE.y);
+          ctx.lineTo(pE.x - 7 * Math.cos(angle - Math.PI / 6), pE.y - 7 * Math.sin(angle - Math.PI / 6));
+          ctx.lineTo(pE.x - 7 * Math.cos(angle + Math.PI / 6), pE.y - 7 * Math.sin(angle + Math.PI / 6));
+          ctx.closePath();
+          ctx.fill();
+
+          const tPos = idx % 2 === 0 ? 0.44 : 0.56;
+          const px = pS.x + (tx - pS.x) * tPos;
+          const py = pS.y + (ty - pS.y) * tPos;
+          ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+          const pw = ctx.measureText(e.predicate).width + 10;
+          roundRectPath(ctx, px - pw / 2, py - 8, pw, 16, 4);
+          ctx.fillStyle = "#0b0d10";
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = isH ? "#2f81f7" : dim ? "#1a1f27" : "#262c36";
+          ctx.stroke();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = dim ? "#3b424c" : isH ? "#e6edf3" : "#8b949e";
+          ctx.fillText(e.predicate, px, py);
+        });
+
+        localNodes.forEach((node) => {
+          const isAct = node.id === activeId;
+          const isN = activeId && connectedIds.has(node.id);
+          const dim = activeId && !isN;
+          const isBridge = node.docIds.size >= 2;
+          const isHub = node.degree >= 3;
+
+          roundRectPath(ctx, node.x - node.w / 2, node.y - node.h / 2, node.w, node.h, 6);
+          ctx.fillStyle = isAct ? "#1c2a42" : "#181c23";
+          ctx.fill();
+          ctx.lineWidth = isAct ? 2 : 1.5;
+          ctx.strokeStyle = isAct ? "#2f81f7" : dim ? "#262c36" : isBridge ? "#d29922" : isHub ? "#2f81f7" : "#2ea043";
+          ctx.stroke();
+
+          ctx.font = "600 11px Inter, -apple-system, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = dim ? "#4d5561" : "#e6edf3";
+          ctx.fillText(node.shortLabel, node.x, node.y);
+        });
+
+        ctx.restore();
+      };
+
+      const toWorld = (cx, cy) => {
+        const rect = canvas.getBoundingClientRect();
+        return { x: (cx - rect.left - localCam.x) / localCam.scale, y: (cy - rect.top - localCam.y) / localCam.scale };
+      };
+      const hitNode = (wx, wy) => {
+        for (let i = localNodes.length - 1; i >= 0; i--) {
+          const n = localNodes[i];
+          if (wx >= n.x - n.w / 2 && wx <= n.x + n.w / 2 && wy >= n.y - n.h / 2 && wy <= n.y + n.h / 2) return n;
+        }
+        return null;
+      };
+
+      const onDown = (e) => {
+        const w = toWorld(e.clientX, e.clientY);
+        const hit = hitNode(w.x, w.y);
+        localDrag = { mode: hit ? "node" : "pan", node: hit, startX: e.clientX, startY: e.clientY, moved: false };
+      };
+      const onHover = (e) => {
+        if (localDrag.mode) return;
+        const w = toWorld(e.clientX, e.clientY);
+        const hit = hitNode(w.x, w.y);
+        const next = hit ? hit.id : null;
+        if (next !== localHoveredId) {
+          localHoveredId = next;
+          canvas.style.cursor = hit ? "pointer" : "grab";
+          draw();
+        }
+      };
+      const onMove = (e) => {
+        if (!localDrag.mode) return;
+        const dx = e.clientX - localDrag.startX;
+        const dy = e.clientY - localDrag.startY;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) localDrag.moved = true;
+        if (localDrag.mode === "node" && localDrag.node) {
+          localDrag.node.x += dx / localCam.scale;
+          localDrag.node.y += dy / localCam.scale;
+          localDrag.startX = e.clientX;
+          localDrag.startY = e.clientY;
+          draw();
+        } else if (localDrag.mode === "pan") {
+          localCam.x += dx;
+          localCam.y += dy;
+          localDrag.startX = e.clientX;
+          localDrag.startY = e.clientY;
+          draw();
+        }
+      };
+      const onUp = () => {
+        if (localDrag.mode === "node" && !localDrag.moved && localDrag.node) {
+          localSelectedId = localSelectedId === localDrag.node.id ? null : localDrag.node.id;
+          if (localSelectedId) {
+            const connected = localEdges.filter((e) => e.source.id === localDrag.node.id || e.target.id === localDrag.node.id);
+            const el = document.getElementById("kg-inspector");
+            const linkedDocs = Array.from(localDrag.node.docTitles);
+            el.innerHTML = `
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px; flex-wrap:wrap;">
+                <strong style="font-size:12px;">Entity: ${escapeHtml(localDrag.node.label)}</strong>
+                <span class="mono-tag">${escapeHtml(connected.length)} connection(s)</span>
+              </div>
+              <div style="font-family:var(--mono); font-size:11px; color:var(--muted); margin-bottom:6px;">Linked Documents: ${escapeHtml(linkedDocs.join(" · "))}</div>
+              ${connected.map((e) => `<div class="triple-row">${escapeHtml(e.triple.subject)} <span class="triple-pred">&rarr; ${escapeHtml(e.triple.predicate)} &rarr;</span> ${escapeHtml(e.triple.object)}</div>`).join("")}
+            `;
+            el.style.display = "block";
+          } else {
+            document.getElementById("kg-inspector").style.display = "none";
+          }
+          draw();
+        }
+        localDrag.mode = null;
+        localDrag.node = null;
+      };
+      const onWheel = (e) => {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const factor = e.deltaY < 0 ? 1.1 : 0.9;
+        const nextScale = Math.min(3, Math.max(0.3, localCam.scale * factor));
+        localCam.x = mx - ((mx - localCam.x) * nextScale) / localCam.scale;
+        localCam.y = my - ((my - localCam.y) * nextScale) / localCam.scale;
+        localCam.scale = nextScale;
+        draw();
+      };
+
+      canvas.addEventListener("mousedown", onDown);
+      canvas.addEventListener("mousemove", onHover);
+      canvas.addEventListener("wheel", onWheel, { passive: false });
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+
+      layout();
+      fit();
+
+      return () => {
+        canvas.removeEventListener("mousedown", onDown);
+        canvas.removeEventListener("mousemove", onHover);
+        canvas.removeEventListener("wheel", onWheel);
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      };
+    }
+
+    function resizeKgCanvas() {
+      const canvas = document.getElementById("kg-canvas");
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(300, rect.width || 900);
+      const h = 460;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function buildKgGraph(triples) {
+      selectedNodeId = null;
+      hoveredNodeId = null;
+      document.getElementById("kg-inspector").style.display = "none";
+
+      const nodeMap = new Map();
+      kgEdges = [];
+
+      const canvas = document.getElementById("kg-canvas");
+      const ctx = canvas.getContext("2d");
+      ctx.font = "600 11px Inter, -apple-system, sans-serif";
+
+      triples.forEach((t) => {
+        const sKey = t.subject.trim().toLowerCase();
+        const oKey = t.object.trim().toLowerCase();
+        if (!sKey || !oKey) return;
+
+        if (!nodeMap.has(sKey)) {
+          const lbl = t.subject.trim();
+          const shortLbl = lbl.length > 28 ? `${lbl.slice(0, 26)}..` : lbl;
+          const tw = ctx.measureText(shortLbl).width;
+          nodeMap.set(sKey, {
+            id: sKey,
+            label: lbl,
+            shortLabel: shortLbl,
+            w: Math.max(96, Math.min(220, tw + 24)),
+            h: 30,
+            degree: 0,
+            docIds: new Set(),
+            docTitles: new Set(),
+            x: 0,
+            y: 0,
+            vx: 0,
+            vy: 0
+          });
+        }
+        if (!nodeMap.has(oKey)) {
+          const lbl = t.object.trim();
+          const shortLbl = lbl.length > 28 ? `${lbl.slice(0, 26)}..` : lbl;
+          const tw = ctx.measureText(shortLbl).width;
+          nodeMap.set(oKey, {
+            id: oKey,
+            label: lbl,
+            shortLabel: shortLbl,
+            w: Math.max(96, Math.min(220, tw + 24)),
+            h: 30,
+            degree: 0,
+            docIds: new Set(),
+            docTitles: new Set(),
+            x: 0,
+            y: 0,
+            vx: 0,
+            vy: 0
+          });
+        }
+        const sNode = nodeMap.get(sKey);
+        const oNode = nodeMap.get(oKey);
+        sNode.degree += 1;
+        oNode.degree += 1;
+        if (t.doc_id) {
+          sNode.docIds.add(t.doc_id);
+          oNode.docIds.add(t.doc_id);
+        }
+        if (t.doc_title) {
+          sNode.docTitles.add(t.doc_title);
+          oNode.docTitles.add(t.doc_title);
+        }
+        kgEdges.push({ source: sNode, target: oNode, predicate: t.predicate, triple: t });
+      });
+
+      kgNodes = Array.from(nodeMap.values());
+      const n = kgNodes.length;
+      kgNodes.forEach((node, idx) => {
+        const angle = (2 * Math.PI * idx) / Math.max(1, n);
+        const r = Math.max(180, n * 24);
+        node.x = Math.cos(angle) * r;
+        node.y = Math.sin(angle) * r;
+      });
+
+      // Spacious force-directed layout with minDistance >= 150px
+      const minDistance = 155;
+      for (let iter = 0; iter < 220; iter++) {
+        for (let i = 0; i < n; i++) {
+          for (let j = i + 1; j < n; j++) {
+            const a = kgNodes[i];
+            const b = kgNodes[j];
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let dist = Math.sqrt(dx * dx + dy * dy) || 0.1;
+            const repulsion = 14000 / (dist * dist + 100);
+            let fx = (dx / dist) * repulsion;
+            let fy = (dy / dist) * repulsion;
+
+            if (dist < minDistance) {
+              const push = (minDistance - dist) * 0.18;
+              fx += (dx / dist) * push;
+              fy += (dy / dist) * push;
+            }
+            a.vx -= fx;
+            a.vy -= fy;
+            b.vx += fx;
+            b.vy += fy;
+          }
+        }
+        kgEdges.forEach((e) => {
+          const dx = e.target.x - e.source.x;
+          const dy = e.target.y - e.source.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const targetLen = 220;
+          const force = (dist - targetLen) * 0.035;
+          const fx = (dx / dist) * force;
+          const fy = (dy / dist) * force;
+          e.source.vx += fx;
+          e.source.vy += fy;
+          e.target.vx -= fx;
+          e.target.vy -= fy;
+        });
+        kgNodes.forEach((node) => {
+          node.vx -= node.x * 0.006;
+          node.vy -= node.y * 0.006;
+          node.vx *= 0.8;
+          node.vy *= 0.8;
+          node.x += node.vx;
+          node.y += node.vy;
+        });
+      }
+
+      fitKgToScreen();
+    }
+
+    function fitKgToScreen() {
+      resizeKgCanvas();
+      const canvas = document.getElementById("kg-canvas");
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const w = Math.max(300, rect.width || 900);
+      const h = 460;
+
+      if (kgNodes.length === 0) {
+        kgCam = { x: w / 2, y: h / 2, scale: 1 };
+        drawKgGraph();
+        return;
+      }
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      kgNodes.forEach((n) => {
+        minX = Math.min(minX, n.x - n.w / 2);
+        maxX = Math.max(maxX, n.x + n.w / 2);
+        minY = Math.min(minY, n.y - n.h / 2);
+        maxY = Math.max(maxY, n.y + n.h / 2);
+      });
+
+      const pad = 60;
+      const bw = Math.max(100, maxX - minX + pad * 2);
+      const bh = Math.max(100, maxY - minY + pad * 2);
+      const scale = Math.min(1.2, Math.max(0.35, Math.min(w / bw, h / bh)));
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+
+      kgCam = {
+        scale,
+        x: w / 2 - cx * scale,
+        y: h / 2 - cy * scale
+      };
+      drawKgGraph();
+    }
+
+    function roundRectPath(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function rectBorderPoint(node, ux, uy) {
+      const hw = node.w / 2;
+      const hh = node.h / 2;
+      const tx = Math.abs(ux) > 1e-6 ? hw / Math.abs(ux) : Infinity;
+      const ty = Math.abs(uy) > 1e-6 ? hh / Math.abs(uy) : Infinity;
+      const t = Math.min(tx, ty);
+      return { x: node.x + ux * t, y: node.y + uy * t };
+    }
+
+    function drawKgGraph() {
+      const canvas = document.getElementById("kg-canvas");
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = "#0b0d10";
+      ctx.fillRect(0, 0, w, h);
+
+      if (kgNodes.length === 0) {
+        const selectedDocId = document.getElementById("kg-doc-filter").value;
+        const msg = selectedDocId
+          ? "No triples extracted for this document yet. Click 'Rebuild Graph' above."
+          : "No Knowledge Graph triples to display.";
+        ctx.fillStyle = "#8b949e";
+        ctx.font = "12px Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(msg, w / 2, h / 2);
+        return;
+      }
+
+      const activeId = selectedNodeId || hoveredNodeId;
+      const connectedIds = new Set();
+      if (activeId) {
+        connectedIds.add(activeId);
+        kgEdges.forEach((e) => {
+          if (e.source.id === activeId) connectedIds.add(e.target.id);
+          if (e.target.id === activeId) connectedIds.add(e.source.id);
+        });
+      }
+
+      ctx.save();
+      ctx.translate(kgCam.x, kgCam.y);
+      ctx.scale(kgCam.scale, kgCam.scale);
+
+      // Draw directed edges + staggered predicate pills
+      kgEdges.forEach((e, idx) => {
+        const isHighlighted = activeId && (e.source.id === activeId || e.target.id === activeId);
+        const dimmed = activeId && !isHighlighted;
+        const dx = e.target.x - e.source.x;
+        const dy = e.target.y - e.source.y;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        const ux = dx / dist;
+        const uy = dy / dist;
+
+        const pStart = rectBorderPoint(e.source, ux, uy);
+        const pEndRaw = rectBorderPoint(e.target, -ux, -uy);
+        const tx = pEndRaw.x - ux * 6;
+        const ty = pEndRaw.y - uy * 6;
+
+        ctx.strokeStyle = isHighlighted ? "#2f81f7" : dimmed ? "#1a1f27" : "#30363d";
+        ctx.lineWidth = isHighlighted ? 1.8 : 1.2;
+        ctx.beginPath();
+        ctx.moveTo(pStart.x, pStart.y);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+
+        // Arrowhead
+        const headLen = 7;
+        const angle = Math.atan2(dy, dx);
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.beginPath();
+        ctx.moveTo(pEndRaw.x, pEndRaw.y);
+        ctx.lineTo(pEndRaw.x - headLen * Math.cos(angle - Math.PI / 6), pEndRaw.y - headLen * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(pEndRaw.x - headLen * Math.cos(angle + Math.PI / 6), pEndRaw.y - headLen * Math.sin(angle + Math.PI / 6));
+        ctx.closePath();
+        ctx.fill();
+
+        // Staggered predicate pill badge
+        const tPos = idx % 2 === 0 ? 0.44 : 0.56;
+        const px = pStart.x + (tx - pStart.x) * tPos;
+        const py = pStart.y + (ty - pStart.y) * tPos;
+        ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+        const predW = ctx.measureText(e.predicate).width + 10;
+        const predH = 16;
+
+        roundRectPath(ctx, px - predW / 2, py - predH / 2, predW, predH, 4);
+        ctx.fillStyle = "#0b0d10";
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = isHighlighted ? "#2f81f7" : dimmed ? "#1a1f27" : "#262c36";
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = dimmed ? "#3b424c" : isHighlighted ? "#e6edf3" : "#8b949e";
+        ctx.fillText(e.predicate, px, py);
+      });
+
+      // Draw pill-card nodes
+      kgNodes.forEach((node) => {
+        const isActive = node.id === activeId;
+        const isNeighbor = activeId && connectedIds.has(node.id);
+        const dimmed = activeId && !isNeighbor;
+        const isBridge = node.docIds && node.docIds.size >= 2;
+        const isHub = node.degree >= 3;
+
+        const rx = node.x - node.w / 2;
+        const ry = node.y - node.h / 2;
+        roundRectPath(ctx, rx, ry, node.w, node.h, 6);
+        ctx.fillStyle = isActive ? "#1c2a42" : "#181c23";
+        ctx.fill();
+        ctx.lineWidth = isActive ? 2 : 1.5;
+        ctx.strokeStyle = isActive
+          ? "#2f81f7"
+          : dimmed
+          ? "#262c36"
+          : isBridge
+          ? "#d29922"
+          : isHub
+          ? "#2f81f7"
+          : "#2ea043";
+        ctx.stroke();
+
+        ctx.font = "600 11px Inter, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = dimmed ? "#4d5561" : "#e6edf3";
+        ctx.fillText(node.shortLabel, node.x, node.y);
+      });
+
+      ctx.restore();
+    }
+
+    function screenToWorld(clientX, clientY) {
+      const canvas = document.getElementById("kg-canvas");
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (clientX - rect.left - kgCam.x) / kgCam.scale,
+        y: (clientY - rect.top - kgCam.y) / kgCam.scale
+      };
+    }
+
+    function findNodeAt(wx, wy) {
+      for (let i = kgNodes.length - 1; i >= 0; i--) {
+        const n = kgNodes[i];
+        if (
+          wx >= n.x - n.w / 2 &&
+          wx <= n.x + n.w / 2 &&
+          wy >= n.y - n.h / 2 &&
+          wy <= n.y + n.h / 2
+        ) {
+          return n;
+        }
+      }
+      return null;
+    }
+
+    function showNodeInspector(node) {
+      const el = document.getElementById("kg-inspector");
+      if (!node) {
+        el.style.display = "none";
+        return;
+      }
+      const connected = kgEdges.filter((e) => e.source.id === node.id || e.target.id === node.id);
+      const linkedDocs = Array.from(node.docTitles || []);
+      const isBridge = node.docIds && node.docIds.size >= 2;
+      el.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px; flex-wrap:wrap;">
+          <strong style="font-size:12px;">Entity: ${escapeHtml(node.label)}</strong>
+          <div style="display:flex; gap:6px; align-items:center;">
+            ${isBridge ? `<span class="badge warn">Cross-Doc Bridge (${escapeHtml(linkedDocs.length)} docs)</span>` : ""}
+            <span class="mono-tag">${escapeHtml(connected.length)} connection(s)</span>
+          </div>
+        </div>
+        ${linkedDocs.length > 0 ? `<div style="font-family:var(--mono); font-size:11px; color:var(--muted); margin-bottom:6px;">Linked Documents: ${escapeHtml(linkedDocs.join(" · "))}</div>` : ""}
+        ${connected.map((e) => `
+          <div class="triple-row">
+            ${escapeHtml(e.triple.subject)} <span class="triple-pred">&rarr; ${escapeHtml(e.triple.predicate)} &rarr;</span> ${escapeHtml(e.triple.object)}
+            <span class="mono-tag" style="margin-left:6px;">${escapeHtml(e.triple.doc_title)}</span>
+          </div>
+        `).join("")}
+      `;
+      el.style.display = "block";
+    }
+
+    const kgCanvas = document.getElementById("kg-canvas");
+    kgCanvas.addEventListener("mousedown", (e) => {
+      const world = screenToWorld(e.clientX, e.clientY);
+      const hit = findNodeAt(world.x, world.y);
+      dragState = {
+        mode: hit ? "node" : "pan",
+        node: hit,
+        startX: e.clientX,
+        startY: e.clientY,
+        moved: false
+      };
+    });
+
+    kgCanvas.addEventListener("mousemove", (e) => {
+      if (dragState.mode) return;
+      const world = screenToWorld(e.clientX, e.clientY);
+      const hit = findNodeAt(world.x, world.y);
+      const nextHover = hit ? hit.id : null;
+      if (nextHover !== hoveredNodeId) {
+        hoveredNodeId = nextHover;
+        kgCanvas.style.cursor = hit ? "pointer" : "grab";
+        drawKgGraph();
+      }
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragState.mode) return;
+      const dx = e.clientX - dragState.startX;
+      const dy = e.clientY - dragState.startY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragState.moved = true;
+
+      if (dragState.mode === "node" && dragState.node) {
+        dragState.node.x += dx / kgCam.scale;
+        dragState.node.y += dy / kgCam.scale;
+        dragState.startX = e.clientX;
+        dragState.startY = e.clientY;
+        drawKgGraph();
+      } else if (dragState.mode === "pan") {
+        kgCam.x += dx;
+        kgCam.y += dy;
+        dragState.startX = e.clientX;
+        dragState.startY = e.clientY;
+        drawKgGraph();
+      }
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (dragState.mode === "node" && !dragState.moved && dragState.node) {
+        selectedNodeId = selectedNodeId === dragState.node.id ? null : dragState.node.id;
+        showNodeInspector(selectedNodeId ? dragState.node : null);
+        drawKgGraph();
+      } else if (dragState.mode === "pan" && !dragState.moved) {
+        selectedNodeId = null;
+        showNodeInspector(null);
+        drawKgGraph();
+      }
+      dragState.mode = null;
+      dragState.node = null;
+    });
+
+    kgCanvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const rect = kgCanvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.1 : 0.9;
+      const nextScale = Math.min(3, Math.max(0.3, kgCam.scale * factor));
+      kgCam.x = mx - ((mx - kgCam.x) * nextScale) / kgCam.scale;
+      kgCam.y = my - ((my - kgCam.y) * nextScale) / kgCam.scale;
+      kgCam.scale = nextScale;
+      drawKgGraph();
+    }, { passive: false });
+
+    document.getElementById("kg-rebuild-btn").addEventListener("click", async () => {
+      const btn = document.getElementById("kg-rebuild-btn");
+      const statusBox = document.getElementById("kg-rebuild-status");
+      const prevText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Rebuilding...";
+      statusBox.style.display = "none";
+      try {
+        const res = await fetchJsonStrict("/api/v1/kg/rebuild", { method: "POST" });
+        await Promise.all([loadDocuments(), loadKgTriples()]);
+        const rows = (res.per_doc || []).map((d) => `
+          <div class="claim-audit-row" style="justify-content:space-between;">
+            <span><strong>${escapeHtml(d.title)}</strong>${d.error ? ` <span style="color:var(--warn);">(${escapeHtml(d.error)})</span>` : ""}</span>
+            <span style="display:flex; gap:6px; flex-shrink:0;">
+              <span class="badge ${d.triple_count > 0 ? "pass" : "fail"}">${escapeHtml(d.triple_count)} triples</span>
+              <span class="mono-tag">${escapeHtml(d.source)}</span>
+            </span>
+          </div>
+        `).join("");
+        statusBox.innerHTML = `
+          <h4>Rebuilt Knowledge Graph (${escapeHtml(res.documents_processed)} docs · ${escapeHtml(res.total_triples)} total triples)</h4>
+          ${rows}
+        `;
+        statusBox.style.display = "block";
+      } catch (err) {
+        statusBox.innerHTML = `<div style="color:var(--fail); font-size:12px;">Rebuild failed: ${escapeHtml(err.message)}</div>`;
+        statusBox.style.display = "block";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevText;
+      }
+    });
+
+    document.getElementById("kg-fit-btn").addEventListener("click", fitKgToScreen);
+    document.getElementById("kg-reset-btn").addEventListener("click", fitKgToScreen);
+    document.getElementById("kg-doc-filter").addEventListener("change", renderKgAll);
+    document.getElementById("kg-keyword-filter").addEventListener("input", renderKgAll);
+
+    // RAG Query & Result Rendering
+    function formatVerifiedAnswer(rawText) {
+      if (!rawText) return "";
+      const formatInline = (escapedLine) => {
+        return escapedLine
+          .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+          .replace(/\*([^*]+)\*/g, "$1")
+          .replace(/\[([^\]]+)\]/g, '<span class="cite-pill">$1</span>');
+      };
+
+      const lines = String(rawText).split(/\r?\n/);
+      let html = "";
+      let listMode = null; // "ul" | "ol"
+
+      const closeList = () => {
+        if (listMode) {
+          html += `</${listMode}>`;
+          listMode = null;
+        }
+      };
+
+      for (const rawLine of lines) {
+        let line = rawLine.trim();
+        if (!line) {
+          closeList();
+          continue;
+        }
+
+        line = line.replace(/^#{1,6}\s+/, "");
+        const escaped = escapeHtml(line);
+
+        if (/^(?:\*|-|•)\s+/.test(escaped)) {
+          const itemText = escaped.replace(/^(?:\*|-|•)\s+/, "");
+          if (listMode !== "ul") {
+            closeList();
+            html += "<ul>";
+            listMode = "ul";
+          }
+          html += `<li>${formatInline(itemText)}</li>`;
+        } else if (/^\d+\.\s+/.test(escaped)) {
+          const itemText = escaped.replace(/^\d+\.\s+/, "");
+          if (listMode !== "ol") {
+            closeList();
+            html += "<ol>";
+            listMode = "ol";
+          }
+          html += `<li>${formatInline(itemText)}</li>`;
+        } else {
+          closeList();
+          html += `<p>${formatInline(escaped)}</p>`;
+        }
+      }
+      closeList();
+      return html;
+    }
+
+    function renderRagResult(data, usedStrictMode = false) {
+      const box = document.getElementById("rag-result");
+      const score = Number(data.confidence_score ?? 0);
+      const barColor = score >= 80 ? "var(--pass)" : score >= 50 ? "var(--warn)" : "var(--fail)";
+      const isPassed = data.report && data.report.status === "Passed";
+      const bd = data.confidence_breakdown || {
+        integrity_score: 0,
+        retrieval_score: 0,
+        kg_support_count: 0,
+        nli_score: null,
+        tier2_active: false
+      };
+      const nliPill = bd.tier2_active && bd.nli_score !== null && bd.nli_score !== undefined
+        ? `<span class="badge ${bd.nli_score >= 70 ? "pass" : bd.nli_score >= 50 ? "warn" : "fail"}">NLI: ${escapeHtml(bd.nli_score)}%</span>`
+        : `<span class="mono-tag">Tier 2: Off</span>`;
+
+      document.getElementById("tel-verifier").textContent = bd.tier2_active
+        ? "Tier 1 + ONNX"
+        : "Tier 1 Only";
+
+      const strictBadge = usedStrictMode
+        ? `<span class="badge warn">Strict Mode</span>`
+        : "";
+      const abstentionBadge = data.is_abstention
+        ? `<span class="badge" style="border:1px solid var(--blue); color:var(--blue); background:rgba(47,129,247,0.12);">No Match in Scope</span>`
+        : "";
+
+      const suggestionActions = (data.suggestion_actions && data.suggestion_actions.length > 0)
+        ? data.suggestion_actions
+        : (data.suggested_prompts || []).map((p) => ({ label: p, query: p, target_doc_id: null }));
+      const renderSuggestionChips = (actions) => actions.map((act) =>
+        `<button type="button" class="chip-btn suggested-prompt-chip" data-q="${escapeHtml(act.query)}" data-target-doc="${escapeHtml(act.target_doc_id || "")}">${escapeHtml(act.label)}</button>`
+      ).join("");
+
+      const lowConfHtml = data.low_confidence_warning
+        ? `<div class="low-conf-banner">
+            <div class="low-conf-head">
+              <span class="low-conf-title">Low Confidence (&lt;50%) &mdash; Potential Hallucination Risk</span>
+              <button type="button" class="strict-retry-btn" id="strict-retry-btn">Retry in Strict Mode</button>
+            </div>
+            <div class="low-conf-sub">The model may be hallucinating or missing context. Try a more specific prompt below or retry in Strict Grounding Mode.</div>
+            ${suggestionActions.length > 0 ? `
+              <div class="presets" style="margin-top:8px; margin-bottom:0;">
+                ${renderSuggestionChips(suggestionActions)}
+              </div>
+            ` : ""}
+          </div>`
+        : (data.is_abstention && suggestionActions.length > 0
+            ? `<div class="presets" style="margin-top:10px; margin-bottom:0;">
+                ${renderSuggestionChips(suggestionActions)}
+              </div>`
+            : "");
+
+      const violations = (data.report && data.report.violations) || [];
+      const violationsHtml = violations.length === 0
+        ? ""
+        : violations.map((v) => `
+            <div class="violation-row">
+              <div class="violation-meta">
+                <span>${escapeHtml(v.violation_type)}</span>
+                <span>SEVERITY ${escapeHtml(v.severity)}</span>
+              </div>
+              <div>${escapeHtml(v.explanation)}</div>
+              <div style="font-family:var(--mono); font-size:11px; color:var(--muted); margin-top:3px;">
+                orig: "${escapeHtml(v.original_snippet || "—")}"${v.transformed_snippet ? ` | trans: "${escapeHtml(v.transformed_snippet)}"` : ""}
+              </div>
+            </div>
+          `).join("");
+
+      const chunksHtml = (data.retrieved_chunks || []).map((rc) => `
+        <div class="chunk-card">
+          <div class="chunk-head">
+            <span>${escapeHtml(rc.chunk.doc_title)}</span>
+            <span>score=${escapeHtml(Number(rc.score).toFixed(3))}</span>
+          </div>
+          <div>${escapeHtml(rc.chunk.text)}</div>
+        </div>
+      `).join("") || `<div style="color:var(--muted); font-size:12px;">No chunks.</div>`;
+
+      const triplesHtml = (data.retrieved_triples || []).map((t) => `
+        <div class="triple-row">
+          ${escapeHtml(t.subject)} <span class="triple-pred">&rarr; ${escapeHtml(t.predicate)} &rarr;</span> ${escapeHtml(t.object)}
+        </div>
+      `).join("") || `<div style="color:var(--muted); font-size:12px;">No KG facts matched.</div>`;
+
+      const claimsHtml = (data.claim_verifications || []).length === 0
+        ? ""
+        : `<div class="claim-audit-list">
+            <h4>Claim-Level NLI Audit (${escapeHtml(data.claim_verifications.length)})</h4>
+            ${data.claim_verifications.map((cv) => {
+              const cls = cv.score >= 70 ? "pass" : cv.score >= 45 ? "warn" : "fail";
+              return `
+                <div class="claim-audit-row">
+                  <span class="badge ${cls}" style="flex-shrink:0;">${escapeHtml(cv.score)}%</span>
+                  <span>${escapeHtml(cv.claim)}</span>
+                </div>
+              `;
+            }).join("")}
+          </div>`;
+
+      const disconnectedNoticeHtml = data.disconnected_query_warning
+        ? `<div class="kg-disconnected-banner" style="display:block; margin-top:0; margin-bottom:10px; border-color:var(--border); background:var(--elevated); color:var(--text);">
+            <strong>No Connection Notice:</strong> ${escapeHtml(data.disconnected_query_warning)}
+          </div>`
+        : "";
+
+      const answerAccentClass = !isPassed
+        ? "status-fail"
+        : data.low_confidence_warning
+          ? "status-warn"
+          : "";
+      const nliMetricVal = bd.tier2_active && bd.nli_score !== null && bd.nli_score !== undefined
+        ? `${escapeHtml(bd.nli_score)}%`
+        : "Off";
+
+      box.innerHTML = `
+        ${disconnectedNoticeHtml}
+        <div class="metric-bar">
+          <div class="metric-cell">
+            <span class="metric-label">Confidence</span>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="metric-val" style="color:${barColor};">${escapeHtml(score)}%</span>
+              <span class="badge ${isPassed ? "pass" : "fail"}">${isPassed ? "PASSED" : "FAILED"}</span>
+              ${abstentionBadge}
+              ${strictBadge}
+            </div>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-label">Integrity</span>
+            <span class="metric-val">${escapeHtml(bd.integrity_score)}%</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-label">Retrieval</span>
+            <span class="metric-val">${escapeHtml(bd.retrieval_score)}%</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-label">KG Facts</span>
+            <span class="metric-val">${escapeHtml(bd.kg_support_count)}</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-label">NLI Tier 2</span>
+            <span class="metric-val">${nliMetricVal}</span>
+          </div>
+        </div>
+
+        ${lowConfHtml}
+
+        <div class="answer-box ${answerAccentClass}">
+          <h4>Verified Answer</h4>
+          <div class="answer-formatted">${formatVerifiedAnswer(data.answer)}</div>
+          ${violationsHtml}
+        </div>
+
+        ${claimsHtml}
+
+        <div class="evidence-split">
+          <div class="evidence-col">
+            <h4>Retrieved Chunks (${escapeHtml((data.retrieved_chunks || []).length)})</h4>
+            ${chunksHtml}
+          </div>
+          <div class="evidence-col">
+            <h4>Knowledge Graph Facts (${escapeHtml((data.retrieved_triples || []).length)})</h4>
+            ${triplesHtml}
+          </div>
+        </div>
+      `;
+      box.style.display = "block";
+
+      const retryBtn = document.getElementById("strict-retry-btn");
+      if (retryBtn) {
+        retryBtn.addEventListener("click", () => {
+          executeRagQuery(data.question, true);
+        });
+      }
+
+      box.querySelectorAll(".suggested-prompt-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const nextQ = chip.dataset.q || "";
+          const targetDocId = chip.dataset.targetDoc || "";
+          if (targetDocId) {
+            const scopeEl = document.getElementById("rag-scope");
+            if (scopeEl) {
+              scopeEl.value = targetDocId;
+              if (typeof saveUserPreferences === "function") {
+                saveUserPreferences();
+              }
+            }
+          }
+          document.getElementById("rag-question").value = nextQ;
+          executeRagQuery(nextQ, false, true);
+        });
+      });
+    }
+
+    async function executeRagQuery(question, strictMode = false, clickedSuggestion = false) {
+      const btn = document.getElementById("run-rag-btn");
+      const errEl = document.getElementById("rag-error");
+      errEl.style.display = "none";
+
+      const trimmed = (question || "").trim();
+      if (!trimmed) {
+        errEl.textContent = "Please enter a question.";
+        errEl.style.display = "block";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.classList.add("loading");
+      try {
+        const data = await fetchJsonStrict("/api/v1/rag-query", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question: trimmed,
+            doc_id: document.getElementById("rag-scope").value || null,
+            top_k: Number(document.getElementById("rag-topk").value),
+            model: document.getElementById("rag-model").value,
+            api_key: document.getElementById("rag-key").value || null,
+            strict_mode: strictMode,
+            clicked_suggestion: clickedSuggestion
+          })
+        });
+        renderRagResult(data, strictMode);
+        if (data.report) addReport(data.report, true);
+        loadDynamicSuggestions();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.style.display = "block";
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove("loading");
+      }
+    }
+
+    document.getElementById("run-rag-btn").addEventListener("click", () => {
+      executeRagQuery(
+        document.getElementById("rag-question").value,
+        document.getElementById("rag-strict").checked,
+        false
+      );
+    });
+
+    // Feed Rendering
+    function renderFpBox(fp, label) {
+      const claims = fp.claims || [];
+      const conds = claims.flatMap((c) => c.conditions || []);
+      const negs = claims.flatMap((c) => c.negations || []);
+      const qtys = claims.flatMap((c) => c.quantities || []);
+      return `
+        <div class="fp-box">
+          <div><strong>${escapeHtml(label)}</strong> | hash=${escapeHtml(fp.checksum_hash)}</div>
+          <div>conds: ${escapeHtml(conds.map((c) => `[${c.trigger_word}${c.is_mandatory ? "*" : ""}] ${c.clause_text}`).join("; ") || "none")}</div>
+          <div>negs: ${escapeHtml(negs.join(", ") || "none")}</div>
+          <div>qtys: ${escapeHtml(qtys.map((q) => q.raw_text).join(", ") || "none")}</div>
+        </div>
+      `;
+    }
+
+    function createReportCard(report) {
+      const isPassed = report.status === "Passed";
+      const riskColor = report.risk_score >= 30 ? "var(--fail)" : report.risk_score > 0 ? "var(--warn)" : "var(--pass)";
+      const violationsHtml = (report.violations || []).map((v) => `
+        <div class="violation-row">
+          <div class="violation-meta">
+            <span>${escapeHtml(v.violation_type)}</span>
+            <span>SEVERITY ${escapeHtml(v.severity)}</span>
+          </div>
+          <div>${escapeHtml(v.explanation)}</div>
+          <div style="font-family:var(--mono); font-size:11px; color:var(--muted); margin-top:3px;">
+            orig: "${escapeHtml(v.original_snippet || "—")}"${v.transformed_snippet ? ` | trans: "${escapeHtml(v.transformed_snippet)}"` : ""}
+          </div>
+        </div>
+      `).join("");
+
+      const card = document.createElement("article");
+      card.className = "report-card";
+      card.innerHTML = `
+        <div class="report-top">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="badge ${isPassed ? "pass" : "fail"}">${isPassed ? "PASSED" : "FAILED"}</span>
+            <span class="mono-tag">${escapeHtml(report.model_used || "manual-diff")}</span>
+            <span class="mono-tag">${escapeHtml(new Date(report.timestamp).toLocaleString())}</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div class="conf-bar-wrap" style="width:100px;">
+              <div class="conf-bar-fill" style="width:${Math.min(100, report.risk_score)}%; background:${riskColor};"></div>
+            </div>
+            <span class="mono-tag">RISK ${escapeHtml(report.risk_score)}/100</span>
+          </div>
+        </div>
+        <div class="form-2col">
+          <div class="answer-box" style="margin-top:0;">
+            <h4>Original</h4>
+            <p>${escapeHtml(report.original_fingerprint.raw_text)}</p>
+          </div>
+          <div class="answer-box" style="margin-top:0;">
+            <h4>Transformed / AI</h4>
+            <p>${escapeHtml(report.transformed_fingerprint.raw_text)}</p>
+          </div>
+        </div>
+        ${violationsHtml}
+        <details class="drawer" style="margin-top:8px;">
+          <summary>Semantic Fingerprints</summary>
+          <div class="fp-pre">
+            ${renderFpBox(report.original_fingerprint, "Original")}
+            ${renderFpBox(report.transformed_fingerprint, "Transformed")}
+          </div>
+        </details>
+      `;
+      return card;
+    }
+
+    function addReport(report, prepend = true) {
+      if (!report || !report.id || seenIds.has(report.id)) return;
+      seenIds.add(report.id);
+
+      const emptyEl = document.getElementById("feed-empty");
+      if (emptyEl) emptyEl.remove();
+
+      if (prepend) reports.unshift(report);
+      else reports.push(report);
+
+      const container = document.getElementById("feed-container");
+      const card = createReportCard(report);
+      if (prepend && container.firstChild) container.insertBefore(card, container.firstChild);
+      else container.appendChild(card);
+
+      updateKpis();
+    }
+
+    async function loadHistory() {
+      try {
+        const list = await fetchJsonStrict("/api/v1/history");
+        list.forEach((r) => addReport(r, false));
+      } catch (err) {
+        console.error("Failed to load history:", err);
+      }
+    }
+
+    function connectSse() {
+      const dot = document.getElementById("sse-dot");
+      const text = document.getElementById("sse-text");
+      const source = new EventSource("/api/v1/stream");
+
+      source.onopen = () => {
+        dot.classList.remove("reconnecting");
+        dot.classList.add("connected");
+        text.textContent = "Connected";
+      };
+
+      source.onmessage = (event) => {
+        try {
+          addReport(JSON.parse(event.data), true);
+        } catch (err) {
+          console.error("Failed to parse SSE event:", err);
+        }
+      };
+
+      source.onerror = () => {
+        dot.classList.remove("connected");
+        dot.classList.add("reconnecting");
+        text.textContent = "Reconnecting";
+      };
+    }
+
+    function applyAuthenticatedUser(user) {
+      currentUser = user;
+      document.getElementById("login-overlay").style.display = "none";
+      document.getElementById("user-chip").style.display = "inline-flex";
+      document.getElementById("user-display-name").textContent = user.display_name;
+      const roleBadge = document.getElementById("user-role-badge");
+      if (user.role === "admin") {
+        roleBadge.className = "badge warn";
+        roleBadge.textContent = "ADMIN";
+        document.getElementById("tab-admin-btn").style.display = "inline-block";
+      } else {
+        roleBadge.className = "mono-tag";
+        roleBadge.style.color = "var(--blue)";
+        roleBadge.textContent = "USER";
+        document.getElementById("tab-admin-btn").style.display = "none";
+        if (document.getElementById("tab-admin").classList.contains("active")) {
+          document.querySelector('.tab-btn[data-tab="tab-rag"]').click();
+        }
+      }
+
+      if (!appInitialized) {
+        appInitialized = true;
+        Promise.all([
+          loadConfig(),
+          loadDocuments(),
+          loadKgTriples(),
+          loadHistory()
+        ]).then(() => loadUserPreferences());
+        connectSse();
+        connectEventsSse();
+      } else {
+        Promise.all([
+          loadConfig(),
+          loadDocuments(),
+          loadKgTriples()
+        ]).then(() => loadUserPreferences());
+      }
+      if (user.role === "admin") {
+        loadAdminActivity();
+      }
+    }
+
+    async function loadDemoAccounts() {
+      const listEl = document.getElementById("quick-login-list");
+      try {
+        const accounts = await fetchJsonStrict("/api/v1/auth/demo-accounts");
+        if (!Array.isArray(accounts) || accounts.length === 0) {
+          listEl.innerHTML = `<div style="font-size:11px; color:var(--muted);">No accounts available.</div>`;
+          return;
+        }
+        listEl.innerHTML = accounts.map((acc) => {
+          const isAdmin = acc.role === "admin";
+          return `
+            <div class="quick-login-row">
+              <div class="quick-login-info">
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <strong>${escapeHtml(acc.display_name)}</strong>
+                  <span class="${isAdmin ? "badge warn" : "mono-tag"}" ${isAdmin ? "" : 'style="color:var(--blue);"'}>${escapeHtml(acc.role.toUpperCase())}</span>
+                </div>
+                <div class="quick-login-creds">${escapeHtml(acc.username)} &nbsp;/&nbsp; ${escapeHtml(acc.password)}</div>
+              </div>
+              <button type="button" class="chip-btn quick-fill-btn" data-u="${escapeHtml(acc.username)}" data-p="${escapeHtml(acc.password)}">Fill</button>
+            </div>
+          `;
+        }).join("");
+
+        listEl.querySelectorAll(".quick-fill-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            document.getElementById("login-username").value = btn.dataset.u;
+            document.getElementById("login-password").value = btn.dataset.p;
+          });
+          btn.addEventListener("dblclick", () => {
+            document.getElementById("login-username").value = btn.dataset.u;
+            document.getElementById("login-password").value = btn.dataset.p;
+            document.getElementById("login-btn").click();
+          });
+        });
+      } catch (err) {
+        listEl.innerHTML = `<div style="font-size:11px; color:var(--fail);">Failed to load accounts: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function checkSessionOnLoad() {
+      loadDemoAccounts();
+      if (!authToken) {
+        document.getElementById("login-overlay").style.display = "flex";
+        return;
+      }
+      try {
+        const user = await fetchJsonStrict("/api/v1/auth/me");
+        applyAuthenticatedUser(user);
+      } catch {
+        authToken = "";
+        localStorage.removeItem("auth_token");
+        document.getElementById("login-overlay").style.display = "flex";
+      }
+    }
+
+    document.getElementById("login-btn").addEventListener("click", async () => {
+      const btn = document.getElementById("login-btn");
+      const errEl = document.getElementById("login-error");
+      errEl.style.display = "none";
+      const username = document.getElementById("login-username").value.trim();
+      const password = document.getElementById("login-password").value;
+      if (!username || !password) {
+        errEl.textContent = "Username and password are required.";
+        errEl.style.display = "block";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.classList.add("loading");
+      try {
+        const res = await fetchJsonStrict("/api/v1/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password })
+        });
+        authToken = res.token;
+        localStorage.setItem("auth_token", authToken);
+        applyAuthenticatedUser(res);
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.style.display = "block";
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove("loading");
+      }
+    });
+
+    document.getElementById("login-password").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") document.getElementById("login-btn").click();
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", async () => {
+      try {
+        await fetchJsonStrict("/api/v1/auth/logout", { method: "POST" });
+      } catch {}
+      authToken = "";
+      currentUser = null;
+      localStorage.removeItem("auth_token");
+      document.getElementById("user-chip").style.display = "none";
+      document.getElementById("tab-admin-btn").style.display = "none";
+      document.getElementById("login-overlay").style.display = "flex";
+      loadDemoAccounts();
+    });
+
+    async function loadAdminActivity() {
+      if (!currentUser || currentUser.role !== "admin") return;
+      try {
+        adminData = await fetchJsonStrict("/api/v1/admin/activity");
+        renderAdminMonitor();
+      } catch (err) {
+        console.error("Failed to load admin activity:", err);
+      }
+    }
+
+    function renderAdminMonitor() {
+      const users = adminData.users || [];
+      const logs = adminData.logs || [];
+
+      const totalLogins = logs.filter((l) => l.action === "LOGIN").length;
+      const totalUploads = logs.filter((l) => l.action === "UPLOAD_DOC").length;
+      const totalQueries = logs.filter((l) => l.action === "RAG_QUERY").length;
+
+      document.getElementById("adm-logins").textContent = totalLogins;
+      document.getElementById("adm-uploads").textContent = totalUploads;
+      document.getElementById("adm-queries").textContent = totalQueries;
+      document.getElementById("adm-users").textContent = users.length;
+
+      const userFilter = document.getElementById("admin-user-filter");
+      const prevUser = userFilter.value;
+      userFilter.innerHTML = `<option value="">All Users</option>` +
+        users.map((u) => `<option value="${escapeHtml(u.username)}">${escapeHtml(u.username)} (${escapeHtml(u.display_name)})</option>`).join("");
+      userFilter.value = prevUser;
+
+      const usersTbody = document.getElementById("admin-users-tbody");
+      usersTbody.innerHTML = users.map((u) => {
+        const isSelf = currentUser && currentUser.username === u.username;
+        return `
+          <tr>
+            <td class="mono">${escapeHtml(u.username)}</td>
+            <td>${escapeHtml(u.display_name)}</td>
+            <td><span class="${u.role === "admin" ? "badge warn" : "mono-tag"}">${escapeHtml(u.role.toUpperCase())}</span></td>
+            <td class="mono">${escapeHtml(u.last_login ? new Date(u.last_login).toLocaleString() : "Never")}</td>
+            <td class="mono">${escapeHtml(u.upload_count)}</td>
+            <td class="mono">${escapeHtml(u.query_count)}</td>
+            <td>${isSelf ? `<span class="mono-tag">Current</span>` : `<button type="button" class="del-btn remove-user-btn" data-username="${escapeHtml(u.username)}">Remove</button>`}</td>
+          </tr>
+        `;
+      }).join("");
+
+      usersTbody.querySelectorAll(".remove-user-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const uname = btn.dataset.username;
+          const errEl = document.getElementById("admin-user-error");
+          errEl.style.display = "none";
+          try {
+            await fetchJsonStrict(`/api/v1/admin/users/${encodeURIComponent(uname)}`, {
+              method: "DELETE"
+            });
+            await loadAdminActivity();
+          } catch (err) {
+            errEl.textContent = err.message;
+            errEl.style.display = "block";
+          }
+        });
+      });
+
+      renderAdminLogs();
+    }
+
+    document.getElementById("add-user-btn").addEventListener("click", async () => {
+      const btn = document.getElementById("add-user-btn");
+      const errEl = document.getElementById("admin-user-error");
+      errEl.style.display = "none";
+
+      const username = document.getElementById("new-user-username").value.trim();
+      const display_name = document.getElementById("new-user-display").value.trim();
+      const password = document.getElementById("new-user-password").value;
+      const role = document.getElementById("new-user-role").value;
+
+      if (!username || !display_name || !password) {
+        errEl.textContent = "Username, Display Name, and Password are required.";
+        errEl.style.display = "block";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.classList.add("loading");
+      try {
+        await fetchJsonStrict("/api/v1/admin/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, display_name, password, role })
+        });
+        document.getElementById("new-user-username").value = "";
+        document.getElementById("new-user-display").value = "";
+        document.getElementById("new-user-password").value = "";
+        await loadAdminActivity();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.style.display = "block";
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove("loading");
+      }
+    });
+
+    function connectEventsSse() {
+      const source = new EventSource("/api/v1/events");
+      source.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "doc_uploaded" || msg.type === "doc_deleted") {
+            loadDocuments();
+            loadConfig();
+          } else if (msg.type === "kg_updated") {
+            loadKgTriples();
+            loadConfig();
+          } else if (msg.type === "activity_logged" || msg.type === "user_updated") {
+            if (currentUser && currentUser.role === "admin") {
+              loadAdminActivity();
+            }
+          }
+        } catch {}
+      };
+      source.onerror = () => {
+        // EventSource automatically reconnects; periodic fallback when visible
+        if (currentUser && currentUser.role === "admin") {
+          setTimeout(() => loadAdminActivity(), 5000);
+        }
+      };
+    }
+
+    function renderAdminLogs() {
+      const uFilter = document.getElementById("admin-user-filter").value;
+      const aFilter = document.getElementById("admin-action-filter").value;
+      const filtered = (adminData.logs || []).filter((l) => {
+        if (uFilter && l.username !== uFilter) return false;
+        if (aFilter && l.action !== aFilter) return false;
+        return true;
+      });
+
+      const logsTbody = document.getElementById("admin-logs-tbody");
+      if (filtered.length === 0) {
+        logsTbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);">No activity logs match filter.</td></tr>`;
+        return;
+      }
+
+      logsTbody.innerHTML = filtered.map((l) => {
+        const badgeClass = l.action === "LOGIN" ? "badge pass" : l.action === "UPLOAD_DOC" ? "badge warn" : "mono-tag";
+        return `
+          <tr>
+            <td class="mono">${escapeHtml(new Date(l.timestamp).toLocaleString())}</td>
+            <td class="mono">${escapeHtml(l.username)} <span style="color:var(--muted);">(${escapeHtml(l.display_name)})</span></td>
+            <td><span class="${badgeClass}" ${l.action === "RAG_QUERY" ? 'style="color:var(--blue);"' : ""}>${escapeHtml(l.action)}</span></td>
+            <td>${escapeHtml(l.details)}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    document.getElementById("admin-refresh-btn").addEventListener("click", loadAdminActivity);
+    document.getElementById("admin-user-filter").addEventListener("change", renderAdminLogs);
+    document.getElementById("admin-action-filter").addEventListener("change", renderAdminLogs);
+
+    checkSessionOnLoad();
+  </script>
+</body>
+</html>
